@@ -1,0 +1,45 @@
+// 온라인 서버 연결. 게임이 쓰는 방(room) 기능을 웹소켓으로 제공한다.
+(() => {
+  let id; try { id = sessionStorage.getItem('rf_id'); } catch (e) { }
+  if (!id) { id = Array.from(crypto.getRandomValues(new Uint8Array(10)), b => (b % 36).toString(36)).join(''); try { sessionStorage.setItem('rf_id', id); } catch (e) { } }
+  const peers = new Map(), peerHs = new Set(), tops = {}; let ws = null, mine = {}, open = false, admin = false, adminWait = null, firstOpen;
+  const ready = new Promise(r => { firstOpen = r; });
+  const mk = (pid, pr) => ({ peer: pid, isMe: pid === id, sameTab: pid === id, kind: 'viewer', presence: pr || {} });
+  const fire = (j, u, l) => { const list = [...peers.values()]; for (const h of peerHs) h({ peers: list, joined: j, updated: u, left: l }); };
+  const send = m => { if (open) ws.send(JSON.stringify(m)); };
+  const getPw = () => { try { return sessionStorage.getItem('rf_pw'); } catch (e) { return null; } };
+  const auth = pw => new Promise(res => { adminWait = res; send({ t: 'admin', pw }); setTimeout(() => res(false), 5000); });
+  function connect() {
+    ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+    ws.onopen = () => { open = true; ws.send(JSON.stringify({ t: 'hi', id })); };
+    ws.onmessage = async e => {
+      const m = JSON.parse(e.data);
+      if (m.t === 'hello') {
+        const left = [...peers.values()].filter(p => p.peer !== id && !m.peers.some(q => q[0] === p.peer)); for (const p of left) peers.delete(p.peer);
+        const j = []; for (const [pid, pr] of m.peers) { if (!peers.has(pid)) j.push(mk(pid, pr)); peers.set(pid, mk(pid, pr)); }
+        peers.set(id, mk(id, mine)); fire(j, [], left);
+        const pw = getPw(); if (pw) admin = await auth(pw); // 새로고침이나 재접속 뒤에도 관리자 유지
+        send({ t: 'pres', pr: mine }); firstOpen();
+      } else if (m.t === 'pres') { const j = [], u = []; for (const [pid, pr] of m.u) { if (pid === id) continue; const p = mk(pid, pr); (peers.has(pid) ? u : j).push(p); peers.set(pid, p); } if (j.length || u.length) fire(j, u, []); }
+      else if (m.t === 'left') { const p = peers.get(m.peer); if (p) { peers.delete(m.peer); fire([], [], [p]); } }
+      else if (m.t === 'emit') { for (const f of tops[m.topic] || []) f({ peer: m.peer, sameTab: false, topic: m.topic, data: m.data }); }
+      else if (m.t === 'admin') { if (adminWait) adminWait(!!m.ok); adminWait = null; }
+      else if (m.t === 'full') alert('서버 정원이 가득 찼습니다.');
+    };
+    ws.onclose = () => { open = false; setTimeout(connect, 2000); }; // 끊기면 같은 id로 다시 접속
+  }
+  connect();
+  const room = {
+    emit: async (topic, data) => { if (!admin) throw new Error('not_permitted'); send({ t: 'emit', topic, data }); },
+    on: (t, f) => { (tops[t] = tops[t] || []).push(f); return () => { }; },
+    presence: async patch => { const n = Object.assign({}, mine); for (const k in patch) { if (patch[k] === null) delete n[k]; else n[k] = patch[k]; } mine = n; const p = mk(id, n); peers.set(id, p); fire([], [p], []); send({ t: 'pres', pr: n }); },
+    onPeers: f => { peerHs.add(f); setTimeout(() => f({ peers: [...peers.values()], joined: [...peers.values()], updated: [], left: [] }), 0); return () => peerHs.delete(f); },
+  };
+  const wait = Promise.race([ready, new Promise(r => setTimeout(r, 8000))]);
+  window.claude = { use: async n => { await wait; return n === 'room' ? (open ? room : null) : n === 'user' ? { canEdit: async () => admin } : null; } };
+  // 관리자 모드 버튼을 누르면 비밀번호를 묻는다.
+  window.RF_ADMIN_LOGIN = async () => {
+    const pw = prompt('관리자 비밀번호를 입력하세요'); if (!pw) return false;
+    admin = await auth(pw); if (admin) { try { sessionStorage.setItem('rf_pw', pw); } catch (e) { } } return admin;
+  };
+})();

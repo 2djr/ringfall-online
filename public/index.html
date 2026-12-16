@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>링폴 솔레아 섬 생존전</title>
+<meta name="claude:search" content="링폴은 브라우저에서 하는 3D 배틀로얄 생존 게임입니다. 수송기에서 낙하해 넓은 섬에서 무기와 장비를 줍고, 줄어드는 폭풍 안에서 마지막까지 살아남습니다. 대기실에 학생이 모이면 관리자가 동시에 시작시키고 학생 화면을 골라 관전할 수 있습니다. 봇전 혼자 연습도 됩니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{ /* 한 가지 어두운 세계: 지형도 느낌의 짙은 청록 바탕, 호박색 강조, 폭풍은 보라 */
+  --bg:#0f1b1e; --panel:rgba(14,24,27,.82); --line:rgba(255,255,255,.16); --ink:#eef3f1; --dim:#9fb0ad; --amber:#ffb629; --storm:#c77dff; --bad:#e5484d;
+  --display:"Black Han Sans","Apple SD Gothic Neo","Malgun Gothic",sans-serif; --body:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif; color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:14px;user-select:none}
+[hidden]{display:none!important}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;backdrop-filter:blur(6px)}
+/* 대기실 */
+#lobby{position:fixed;inset:0;z-index:20;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(240px,.7fr);grid-template-rows:1fr auto;gap:20px;padding:clamp(16px,4vw,48px);overflow:auto;
+  background:radial-gradient(1200px 700px at 20% 10%,#1f4a4f 0,transparent 60%),repeating-radial-gradient(circle at 75% 60%,transparent 0 22px,rgba(255,255,255,.035) 22px 23px),var(--bg)}
+#lobby h1{font-family:var(--display);font-weight:400;font-size:clamp(56px,10vw,120px);line-height:.95;margin:0;color:var(--amber);letter-spacing:.02em}
+#lobby .sub{font-size:18px;color:var(--dim);margin:8px 0 28px}
+.lb-main{align-self:center;display:flex;flex-direction:column;gap:14px;max-width:520px}
+.lb-main form,.lb-main .rowx{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,select{font:inherit;background:#0a1315;border:1px solid var(--line);border-radius:4px;color:var(--ink);padding:10px 12px;min-width:0}
+#nick{flex:1}#botN{width:80px}
+.btn{background:var(--amber);color:#1b1300;border:0;border-radius:4px;padding:11px 18px;font-weight:600}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn:disabled{opacity:.4;cursor:default}
+#lbStatus{color:var(--dim);min-height:1.5em;margin:0}
+.lb-side{align-self:center;padding:16px;max-height:60vh;overflow:auto}
+.lb-side h2{font-size:15px;margin:0 0 10px;display:flex;justify-content:space-between}
+.lb-side ul,#adList,#feed{list-style:none;margin:0;padding:0}
+.lb-side li{padding:6px 0;border-top:1px solid var(--line)}
+.lb-help{grid-column:1/-1;color:var(--dim);font-size:13px;line-height:1.7;padding:12px 16px}
+.lb-help b{color:var(--ink);font-weight:600}
+@media(max-width:720px){#lobby{grid-template-columns:1fr;grid-template-rows:auto}}
+/* HUD */
+#topbar{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:5;text-align:center;text-shadow:0 1px 3px #000;pointer-events:none}
+#compass{font-weight:600;font-size:15px}#zoneinfo{color:var(--storm);font-weight:600}
+#mini{position:fixed;right:12px;top:12px;width:190px;height:190px;border:2px solid var(--line);border-radius:4px;z-index:5}
+#stats{position:fixed;right:12px;top:210px;z-index:5;display:flex;gap:8px;font-weight:600;font-variant-numeric:tabular-nums}
+#stats span{padding:4px 10px}
+#feed{position:fixed;left:12px;top:12px;z-index:5;font-size:13px;text-shadow:0 1px 2px #000;pointer-events:none}
+#feed li{padding:2px 0}#feed b{color:var(--amber);font-weight:600}
+#vitals{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);width:min(380px,60vw);z-index:5;pointer-events:none}
+.bar{height:16px;background:rgba(0,0,0,.5);border:1px solid var(--line);border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;width:100%;background:#fff}
+#boostw{height:5px;margin-bottom:4px}#boost{background:var(--amber);width:0}
+#gear{text-align:center;font-size:12px;color:var(--dim);margin-top:4px;text-shadow:0 1px 2px #000}
+#weapon{position:fixed;right:16px;bottom:22px;z-index:5;text-align:right;text-shadow:0 1px 3px #000;pointer-events:none}
+#ammo{font-family:var(--display);font-size:34px;font-variant-numeric:tabular-nums}
+#team{position:fixed;left:12px;top:42%;z-index:5;white-space:pre;font-weight:600;color:#4ade80;text-shadow:0 1px 3px #000;line-height:1.7;pointer-events:none}
+#slots{white-space:pre;font-size:12px;color:var(--dim);line-height:1.5;margin-top:6px}
+#prompt{position:fixed;left:50%;top:58%;transform:translateX(-50%);z-index:5;white-space:pre;text-align:left;font-weight:600;text-shadow:0 1px 3px #000;pointer-events:none}
+#center{position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:6;font-family:var(--display);font-size:clamp(20px,3vw,32px);text-shadow:0 2px 6px #000;text-align:center;pointer-events:none}
+#toast{position:fixed;left:50%;top:70%;transform:translateX(-50%);z-index:6;padding:6px 12px;pointer-events:none}
+#cast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);width:240px;z-index:5;text-align:center;font-size:12px;pointer-events:none}
+#castBar{background:var(--amber);width:0}
+#cross{position:fixed;left:50%;top:50%;width:18px;height:18px;margin:-9px;z-index:4;pointer-events:none;background:linear-gradient(#fff,#fff) center/2px 100% no-repeat,linear-gradient(#fff,#fff) center/100% 2px no-repeat;opacity:.85;mix-blend-mode:difference}
+#hitm{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) rotate(45deg);z-index:4;font-size:30px;font-weight:600;opacity:0;pointer-events:none}
+#scope{position:fixed;inset:0;z-index:3;pointer-events:none;background:radial-gradient(circle at center,transparent 0 34vh,#000 34.4vh)}
+#scope:before,#scope:after{content:"";position:absolute;background:#000;left:50%;top:50%}
+#scope:before{width:1px;height:68vh;transform:translate(-50%,-50%)}#scope:after{height:1px;width:68vh;transform:translate(-50%,-50%)}
+#zonefx{position:fixed;inset:0;z-index:2;pointer-events:none;box-shadow:inset 0 0 180px 60px rgba(180,92,255,.55)}
+#hurt{position:fixed;inset:0;z-index:2;pointer-events:none;box-shadow:inset 0 0 160px 40px rgba(229,72,77,.9);opacity:0}
+#dmgdir{position:fixed;left:50%;top:50%;width:260px;height:260px;z-index:3;pointer-events:none;opacity:0;border-top:6px solid var(--bad);border-radius:50%;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:6px solid transparent}
+/* 인벤토리, 지도, 결과, 관리자 */
+#inv{position:fixed;inset:8% 6%;z-index:10;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:16px}
+#inv section{min-width:0;overflow:auto}#inv h3{margin:0 0 8px;font-size:14px;color:var(--amber)}
+#inv button,#adList button{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;width:100%;text-align:left;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:4px;padding:8px 10px;margin-bottom:6px}
+#inv button:hover,#adList button:hover{background:rgba(255,255,255,.14)}
+#inv i,#adList i{font-style:normal;color:var(--dim);font-variant-numeric:tabular-nums}
+#inv em{font-style:normal;font-size:12px;border:1px solid var(--amber);color:var(--amber);border-radius:3px;padding:1px 6px}
+#inv .tip{grid-column:1/-1;color:var(--dim);font-size:12px;margin:0}
+#bigmap{position:fixed;inset:0;z-index:11;display:grid;place-items:center;background:rgba(0,0,0,.6)}
+#bigc{width:min(88vh,92vw);height:min(88vh,92vw);border:2px solid var(--line);border-radius:4px}
+#result{position:fixed;inset:0;z-index:15;display:grid;place-items:center;background:rgba(5,10,12,.72)}
+#result div{text-align:center;padding:32px 48px;max-width:92vw}
+#resTitle{font-family:var(--display);font-weight:400;font-size:clamp(40px,7vw,72px);margin:0;color:var(--amber)}
+#resRank{font-family:var(--display);font-size:32px;margin:6px 0}#resInfo,#resNote{color:var(--dim);margin:6px 0 14px}
+#admin{position:fixed;left:12px;top:12px;bottom:12px;width:250px;z-index:9;padding:12px;display:flex;flex-direction:column;gap:8px;overflow:auto}
+#admin h2{margin:0;font-size:15px;color:var(--amber)}#adInfo{color:var(--dim);font-size:12px;margin:0}
+#adList button.sel{border-color:var(--amber)}#adList button.dead{opacity:.5}
+#admin .tip{color:var(--dim);font-size:12px;line-height:1.6;margin:0}
+#spechud{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);width:min(340px,50vw);z-index:5;padding:10px 14px;text-align:center}
+#specName{font-weight:600;font-size:16px}#specInfo{color:var(--dim);font-size:12px;margin-top:4px}
+body.play,body.play #c{cursor:none}
+#clickhint{position:fixed;left:50%;top:34%;transform:translateX(-50%);z-index:7;padding:10px 16px;font-weight:600;text-align:center;pointer-events:none;max-width:90vw}
+#err{position:fixed;left:8px;bottom:8px;z-index:30;color:#ff9b9b;font-size:12px;background:#000a;padding:4px 8px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="lobby">
+  <div class="lb-main">
+    <div><h1>링폴</h1><p class="sub">솔레아 섬 생존전 · 폭풍이 조여 오기 전에 마지막 한 명이 되세요</p></div>
+    <form id="joinForm"><div id="lbJoin" class="rowx" style="flex:1"><input id="nick" maxlength="12" placeholder="닉네임" aria-label="닉네임" autocomplete="off"><button class="btn" id="btnJoin">대기실 입장</button></div></form>
+    <div id="lbWait" class="rowx" hidden><b>대기실에 입장했습니다.</b></div>
+    <div id="lbAdmin" class="rowx" hidden><label for="teamN">방식</label><select id="teamN"><option value="1">개인전</option><option value="2">2인 팀</option><option value="3">3인 팀</option><option value="4">4인 팀</option></select><label for="botN">봇 수</label><input id="botN" type="number" min="0" max="30" value="20"><button class="btn" id="btnStart" type="button">게임 시작</button></div>
+    <div class="rowx"><button class="btn ghost" id="btnSolo" type="button">혼자 연습하기 (봇 39명)</button><button class="btn ghost" id="btnAdmin" type="button">관리자 모드</button></div>
+    <p id="lbStatus"></p>
+  </div>
+  <aside class="lb-side panel"><h2>대기실 <span id="lbCount">0명</span></h2><ul id="lbList"></ul></aside>
+  <div class="lb-help panel"><b>이동</b> WASD · <b>달리기</b> Shift · <b>점프</b> Space · <b>앉기</b> C · <b>엎드리기</b> Z · <b>기울이기</b> Q E · <b>발사 모드</b> B · <b>사격</b> 왼쪽 클릭 · <b>조준</b> 오른쪽 클릭 · <b>재장전</b> R · <b>줍기/탑승/낙하</b> F · <b>무기</b> 1 2 3 · <b>수류탄</b> G · <b>연막탄</b> T · <b>회복</b> 5~9 · <b>가방</b> Tab · <b>지도</b> M · <b>전체 화면</b> P · 화면을 클릭하면 마우스가 고정되고 Esc로 풉니다. 키보드와 마우스가 필요합니다.</div>
+</div>
+
+<div id="topbar" hidden><div id="compass"></div><div id="zoneinfo"></div></div>
+<canvas id="mini" width="190" height="190" hidden></canvas>
+<ul id="feed"></ul>
+<div id="center" hidden></div>
+<div id="toast" class="panel" hidden></div>
+<div id="hurt"></div>
+<div id="zonefx" hidden></div>
+
+<div id="hud" hidden>
+  <div id="stats"><span class="panel" id="alive"></span><span class="panel" id="kills"></span></div>
+  <div id="cross"></div><div id="hitm">+</div><div id="dmgdir"></div>
+  <div id="prompt"></div><div id="team"></div>
+  <div id="cast" hidden><div id="castTxt"></div><div class="bar"><i id="castBar"></i></div></div>
+  <div id="vitals"><div class="bar" id="boostw"><i id="boost"></i></div><div class="bar"><i id="hp"></i></div><div id="gear"></div></div>
+  <div id="weapon"><div id="wname"></div><div id="ammo"></div><div id="slots"></div></div>
+</div>
+<div id="scope" hidden></div>
+
+<div id="inv" class="panel" hidden>
+  <section><h3>주변 (클릭해 줍기)</h3><div id="invGround"></div></section>
+  <section><h3>가방 <span id="invCap"></span></h3><div id="invBag"></div></section>
+  <section><h3>장비</h3><div id="invEquip"></div></section>
+  <p class="tip">클릭: 사용 또는 장착 · 오른쪽 클릭: 버리기 · Tab: 닫기</p>
+</div>
+<div id="bigmap" hidden><canvas id="bigc" width="760" height="760"></canvas></div>
+
+<div id="result" hidden><div class="panel"><h2 id="resTitle"></h2><div id="resRank"></div><p id="resInfo"></p><p id="resNote"></p>
+  <button class="btn" id="btnAgain" type="button">다시 하기</button> <button class="btn ghost" id="btnLobby" type="button">대기실로</button></div></div>
+
+<aside id="admin" class="panel" hidden>
+  <h2>관리자 관전</h2><p id="adInfo"></p>
+  <button class="btn ghost" id="btnFree" type="button">자유 시점</button>
+  <ul id="adList"></ul>
+  <p class="tip">학생 이름을 누르면 그 학생의 화면을 봅니다. ← → 키로 다음 학생, V는 자유 시점, M은 전체 지도입니다. 자유 시점에서는 화면을 클릭한 뒤 WASD, Space, C로 날아다닙니다. 이 탭을 열어 두어야 봇이 움직입니다.</p>
+  <button class="btn" id="btnReset" type="button">게임 초기화 (새 판 바로 시작)</button>
+  <button class="btn ghost" id="btnEnd" type="button">게임 종료 (대기실로)</button>
+</aside>
+<div id="spechud" class="panel" hidden><div id="specName"></div><div class="bar" style="margin-top:6px"><i id="specHp"></i></div><div id="specInfo"></div></div>
+<div id="clickhint" class="panel" hidden></div>
+<div id="err" hidden></div>
+
+<script src="three.min.js"></script>
+<script src="net.js"></script>
+<script src="world.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

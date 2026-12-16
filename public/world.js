@@ -1,0 +1,350 @@
+'use strict';
+// ===== 공용 유틸 / 아이템 정의 / 월드 생성 (시드 기반: 모든 접속자가 같은 맵을 만든다) =====
+const MAP = 3200, HALF = 1600, GN = 256, CS = MAP / GN, CELL = 16;
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t;
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function hash2(ix, iz, seed) { let h = Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263) ^ seed; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; }
+function vnoise(x, z, seed) {
+  const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz, u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+  const a = hash2(ix, iz, seed), b = hash2(ix + 1, iz, seed), c = hash2(ix, iz + 1, seed), d = hash2(ix + 1, iz + 1, seed);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function fbm(x, z, seed, oct) { let s = 0, a = .5, f = 1, n = 0; for (let i = 0; i < oct; i++) { s += a * vnoise(x * f, z * f, seed + i * 101); n += a; a *= .5; f *= 2; } return s / n; }
+
+// ---------- 아이템 ----------
+const ITEMS = [
+  { k: 'p9', name: 'P9 권총', cat: 'weapon', type: 'pistol', slot: 'side', ammo: 'a9', dmg: 24, rpm: 360, mag: 15, auto: 0, spread: 1.6, recoil: .9, range: 60, reload: 1.6, len: .3 },
+  { k: 'vex', name: '벡스 기관단총', cat: 'weapon', type: 'smg', slot: 'main', ammo: 'a9', dmg: 21, rpm: 820, mag: 30, auto: 1, spread: 1.8, recoil: .55, range: 70, reload: 2.0, len: .55 },
+  { k: 'kara', name: '카라 돌격소총', cat: 'weapon', type: 'ar', slot: 'main', ammo: 'a556', dmg: 31, rpm: 700, mag: 30, auto: 1, spread: 1.3, recoil: .6, range: 180, reload: 2.3, len: .8 },
+  { k: 'volk', name: '볼크 돌격소총', cat: 'weapon', type: 'ar', slot: 'main', ammo: 'a762', dmg: 37, rpm: 600, mag: 30, auto: 1, spread: 1.5, recoil: .85, range: 170, reload: 2.5, len: .8 },
+  { k: 'hammer', name: '해머 산탄총', cat: 'weapon', type: 'sg', slot: 'main', ammo: 'a12', dmg: 11, pellets: 9, rpm: 75, mag: 5, auto: 0, spread: 4.5, recoil: 2.5, range: 30, reload: 3.0, len: .75 },
+  { k: 'lynx', name: '링크스 지정사수소총', cat: 'weapon', type: 'dmr', slot: 'main', ammo: 'a762', dmg: 54, rpm: 280, mag: 10, auto: 0, spread: .9, recoil: 1.4, range: 350, reload: 2.6, len: .95 },
+  { k: 'falcon', name: '팔콘 저격소총', cat: 'weapon', type: 'sr', slot: 'main', ammo: 'a762', dmg: 92, rpm: 42, mag: 5, auto: 0, spread: .6, recoil: 2.6, range: 500, reload: 3.2, len: 1.1, head: 2.5, zoom: 2 },
+  { k: 'titan', name: '타이탄 저격소총 (보급)', cat: 'weapon', type: 'sr', slot: 'main', ammo: 'a762', dmg: 135, rpm: 38, mag: 5, auto: 0, spread: .5, recoil: 3, range: 600, reload: 3.4, len: 1.2, head: 2.5, zoom: 2 },
+  { k: 'a9', name: '9mm 탄약', cat: 'ammo', wt: .4, col: 0xe8b84a },
+  { k: 'a556', name: '5.56mm 탄약', cat: 'ammo', wt: .5, col: 0x58c26a },
+  { k: 'a762', name: '7.62mm 탄약', cat: 'ammo', wt: .6, col: 0xd9774a },
+  { k: 'a12', name: '12게이지 탄약', cat: 'ammo', wt: 1, col: 0xd04a4a },
+  { k: 'bandage', name: '붕대', cat: 'heal', wt: 2, heal: 15, max: 75, time: 3 },
+  { k: 'aid', name: '구급상자', cat: 'heal', wt: 10, heal: 75, max: 75, time: 6, set: 1 },
+  { k: 'medkit', name: '의료 키트', cat: 'heal', wt: 18, heal: 100, max: 100, time: 8, set: 1 },
+  { k: 'drink', name: '에너지 음료', cat: 'boost', wt: 4, boost: 40, time: 4 },
+  { k: 'pill', name: '진통제', cat: 'boost', wt: 5, boost: 60, time: 6 },
+  { k: 'vest1', name: '방탄조끼 Lv.1', cat: 'vest', lvl: 1, dur: 200 }, { k: 'vest2', name: '방탄조끼 Lv.2', cat: 'vest', lvl: 2, dur: 220 }, { k: 'vest3', name: '방탄조끼 Lv.3', cat: 'vest', lvl: 3, dur: 250 },
+  { k: 'helm1', name: '헬멧 Lv.1', cat: 'helm', lvl: 1, dur: 80 }, { k: 'helm2', name: '헬멧 Lv.2', cat: 'helm', lvl: 2, dur: 150 }, { k: 'helm3', name: '헬멧 Lv.3', cat: 'helm', lvl: 3, dur: 230 },
+  { k: 'pack1', name: '배낭 Lv.1', cat: 'pack', lvl: 1 }, { k: 'pack2', name: '배낭 Lv.2', cat: 'pack', lvl: 2 }, { k: 'pack3', name: '배낭 Lv.3', cat: 'pack', lvl: 3 },
+  { k: 'reddot', name: '레드 도트 조준기', cat: 'att', as: 'scope', zoom: 1.5, wt: 4, fit: ['pistol', 'smg', 'ar', 'sg', 'dmr', 'sr'] },
+  { k: 'x3', name: '3배율 조준경', cat: 'att', as: 'scope', zoom: 3, wt: 5, fit: ['smg', 'ar', 'dmr', 'sr'] },
+  { k: 'x6', name: '6배율 조준경', cat: 'att', as: 'scope', zoom: 6, wt: 6, fit: ['ar', 'dmr', 'sr'] },
+  { k: 'extmag', name: '대용량 탄창', cat: 'att', as: 'mag', wt: 4, fit: ['pistol', 'smg', 'ar', 'dmr', 'sr'] },
+  { k: 'supp', name: '소음기', cat: 'att', as: 'muz', wt: 4, fit: ['pistol', 'smg', 'ar', 'dmr', 'sr'] },
+  { k: 'grip', name: '수직 손잡이', cat: 'att', as: 'grip', wt: 4, fit: ['smg', 'ar', 'dmr'] },
+  { k: 'frag', name: '파쇄 수류탄', cat: 'nade', wt: 10 },
+  { k: 'smoke', name: '연막탄', cat: 'nade', wt: 8 },
+];
+const IDX = {}; ITEMS.forEach((d, i) => { d.i = i; IDX[d.k] = i; });
+const PACK_CAP = [120, 270, 370, 470], ARMOR_RED = [0, .3, .4, .55];
+function wpick(rnd, arr) { let s = 0; for (const a of arr) s += a[1]; let r = rnd() * s; for (const a of arr) { r -= a[1]; if (r <= 0) return a[0]; } return arr[0][0]; }
+function rollLoot(rnd) {
+  const r = rnd(), lv = () => wpick(rnd, [[1, 55], [2, 32], [3, 13]]);
+  if (r < .20) return [IDX[wpick(rnd, [['p9', 20], ['vex', 20], ['kara', 18], ['volk', 14], ['hammer', 12], ['lynx', 8], ['falcon', 6]])], 1];
+  if (r < .40) { const a = wpick(rnd, [['a9', 3], ['a556', 3], ['a762', 3], ['a12', 1.5]]); return [IDX[a], a === 'a12' ? 10 : 30]; }
+  if (r < .58) { const h = wpick(rnd, [['bandage', 50], ['aid', 35], ['medkit', 15]]); return [IDX[h], h === 'bandage' ? 3 : 1]; }
+  if (r < .67) return [IDX[wpick(rnd, [['drink', 60], ['pill', 40]])], 1];
+  if (r < .75) { const d = ITEMS[IDX['vest' + lv()]]; return [d.i, d.dur]; }
+  if (r < .83) { const d = ITEMS[IDX['helm' + lv()]]; return [d.i, d.dur]; }
+  if (r < .89) return [IDX['pack' + lv()], 1];
+  if (r < .97) return [IDX[wpick(rnd, [['reddot', 25], ['x3', 20], ['x6', 8], ['extmag', 20], ['supp', 12], ['grip', 15]])], 1];
+  return [rnd() < .45 ? IDX.smoke : IDX.frag, 1];
+}
+
+// ---------- 박스 배치 메시 ----------
+class Batch {
+  constructor() { this.p = []; this.n = []; this.c = []; this.i = []; }
+  box(cx, cy, cz, sx, sy, sz, col) {
+    const x0 = cx - sx / 2, x1 = cx + sx / 2, y0 = cy - sy / 2, y1 = cy + sy / 2, z0 = cz - sz / 2, z1 = cz + sz / 2;
+    const r = (col >> 16 & 255) / 255, g = (col >> 8 & 255) / 255, b = (col & 255) / 255;
+    const F = [
+      [1, 0, 0, .86, x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1], [-1, 0, 0, .8, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0],
+      [0, 1, 0, 1, x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0], [0, -1, 0, .55, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1],
+      [0, 0, 1, .93, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1], [0, 0, -1, .75, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0]];
+    for (const f of F) {
+      const base = this.p.length / 3;
+      for (let k = 0; k < 4; k++) { this.p.push(f[4 + k * 3], f[5 + k * 3], f[6 + k * 3]); this.n.push(f[0], f[1], f[2]); this.c.push(r * f[3], g * f[3], b * f[3]); }
+      this.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  }
+  mesh(mat) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setIndex(this.p.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(this.i, 1) : this.i);
+    const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; return m;
+  }
+}
+
+// ---------- 충돌체 ----------
+const ckey = (cx, cz) => (cx + 512) * 1024 + (cz + 512);
+function addCol(W, x0, y0, z0, x1, y1, z1) {
+  const ci = W.col.length; W.col.push([x0, y0, z0, x1, y1, z1]);
+  for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++) for (let cz = Math.floor(z0 / CELL); cz <= Math.floor(z1 / CELL); cz++) {
+    const k = ckey(cx, cz); let l = W.grid.get(k); if (!l) W.grid.set(k, l = []); l.push(ci);
+  }
+}
+function hAt(W, x, z) {
+  let gx = (x + HALF) / CS, gz = (z + HALF) / CS;
+  if (gx < 0 || gz < 0 || gx >= GN || gz >= GN) return -30;
+  const i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j, n1 = GN + 1, hs = W.hs;
+  const h00 = hs[j * n1 + i], h10 = hs[j * n1 + i + 1], h01 = hs[(j + 1) * n1 + i], h11 = hs[(j + 1) * n1 + i + 1];
+  return fx + fz <= 1 ? h00 + (h10 - h00) * fx + (h01 - h00) * fz : h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
+}
+function groundAt(W, x, z, y) {
+  let g = hAt(W, x, z); const l = W.grid.get(ckey(Math.floor(x / CELL), Math.floor(z / CELL)));
+  if (l) for (const ci of l) { const c = W.col[ci]; if (x >= c[0] - .05 && x <= c[3] + .05 && z >= c[2] - .05 && z <= c[5] + .05 && c[4] <= y + .5 && c[4] > g) g = c[4]; }
+  return g;
+}
+function resolveXZ(W, p, r, hgt) {
+  let hit = false;
+  for (let cx = Math.floor((p.x - r) / CELL); cx <= Math.floor((p.x + r) / CELL); cx++) for (let cz = Math.floor((p.z - r) / CELL); cz <= Math.floor((p.z + r) / CELL); cz++) {
+    const l = W.grid.get(ckey(cx, cz)); if (!l) continue;
+    for (const ci of l) {
+      const c = W.col[ci]; if (p.y + hgt <= c[1] || p.y + .45 >= c[4]) continue;
+      const nx = clamp(p.x, c[0], c[3]), nz = clamp(p.z, c[2], c[5]), dx = p.x - nx, dz = p.z - nz, d2 = dx * dx + dz * dz;
+      if (d2 >= r * r) continue; hit = true;
+      if (d2 > 1e-8) { const d = Math.sqrt(d2); p.x = nx + dx / d * r; p.z = nz + dz / d * r; }
+      else { const a = p.x - c[0], b = c[3] - p.x, u = p.z - c[2], v = c[5] - p.z, m = Math.min(a, b, u, v); if (m === a) p.x = c[0] - r; else if (m === b) p.x = c[3] + r; else if (m === u) p.z = c[2] - r; else p.z = c[5] + r; }
+    }
+  }
+  return hit;
+}
+function rayBox(o, d, x0, y0, z0, x1, y1, z1) {
+  const ix = 1 / (d.x || 1e-9), iy = 1 / (d.y || 1e-9), iz = 1 / (d.z || 1e-9);
+  let a = (x0 - o.x) * ix, b = (x1 - o.x) * ix, tmin = Math.min(a, b), tmax = Math.max(a, b);
+  a = (y0 - o.y) * iy; b = (y1 - o.y) * iy; tmin = Math.max(tmin, Math.min(a, b)); tmax = Math.min(tmax, Math.max(a, b));
+  a = (z0 - o.z) * iz; b = (z1 - o.z) * iz; tmin = Math.max(tmin, Math.min(a, b)); tmax = Math.min(tmax, Math.max(a, b));
+  return tmax >= Math.max(tmin, 0) ? Math.max(tmin, 0) : Infinity;
+}
+function rayCols(W, o, d, maxT) {
+  const stamp = ++W.q; let best = maxT, lastK = -1;
+  for (let s = 0; s <= maxT + 4; s += 4) {
+    if (s - 4 > best) break;
+    const k = ckey(Math.floor((o.x + d.x * s) / CELL), Math.floor((o.z + d.z * s) / CELL)); if (k === lastK) continue; lastK = k;
+    const l = W.grid.get(k); if (!l) continue;
+    for (const ci of l) { if (W.st[ci] === stamp) continue; W.st[ci] = stamp; const c = W.col[ci], t = rayBox(o, d, c[0], c[1], c[2], c[3], c[4], c[5]); if (t < best) best = t; }
+  }
+  return best;
+}
+function rayTerrain(W, o, d, maxT) {
+  let prev = 0;
+  for (let s = 2; s <= maxT; s += 2 + s * .02) {
+    if (o.y + d.y * s < hAt(W, o.x + d.x * s, o.z + d.z * s)) { let a = prev, b = s; for (let i = 0; i < 6; i++) { const m = (a + b) / 2; if (o.y + d.y * m < hAt(W, o.x + d.x * m, o.z + d.z * m)) b = m; else a = m; } return a; }
+    prev = s;
+  }
+  return maxT;
+}
+function rayWorld(W, o, d, maxT) { return Math.min(rayCols(W, o, d, maxT), rayTerrain(W, o, d, maxT)); }
+
+// ---------- 폭풍(자기장) ----------
+const PHASES = [{ wait: 180, shrink: 120, r: 900, dmg: .6 }, { wait: 100, shrink: 80, r: 520, dmg: 1 }, { wait: 80, shrink: 60, r: 300, dmg: 1.6 }, { wait: 60, shrink: 50, r: 160, dmg: 2.5 }, { wait: 50, shrink: 40, r: 80, dmg: 4 }, { wait: 40, shrink: 30, r: 35, dmg: 6 }, { wait: 30, shrink: 30, r: 0, dmg: 9 }];
+function zoneAt(W, t) {
+  let acc = 0; const C = W.circles;
+  for (let i = 0; i < PHASES.length; i++) {
+    const p = PHASES[i];
+    if (t < acc + p.wait) return { i, x: C[i].x, z: C[i].z, r: C[i].r, next: C[i + 1], left: acc + p.wait - t, shr: false, dmg: p.dmg };
+    acc += p.wait;
+    if (t < acc + p.shrink) { const k = (t - acc) / p.shrink; return { i, x: lerp(C[i].x, C[i + 1].x, k), z: lerp(C[i].z, C[i + 1].z, k), r: lerp(C[i].r, C[i + 1].r, k), next: C[i + 1], left: acc + p.shrink - t, shr: true, dmg: p.dmg }; }
+    acc += p.shrink;
+  }
+  const L = C[C.length - 1]; return { i: PHASES.length, x: L.x, z: L.z, r: 0, next: L, left: 0, shr: false, dmg: 12 };
+}
+
+// ---------- 월드 생성 ----------
+const TOWN_NAMES = ['소금항', '은빛마을', '바람언덕', '녹슨공장', '달빛포구', '검은숲', '북쪽기지', '옛성터', '모래톱', '솔밭골', '등대곶', '중앙시장', '안개늪', '채석장', '서리봉', '별내리'];
+function terrainColor(W, x, z, h) {
+  const n = vnoise(x / 40, z / 40, W.seed + 5);
+  let r, g, b;
+  if (h < 1.2) { r = .80; g = .74; b = .55; if (h < -3) { r = .5; g = .52; b = .45; } }
+  else if (h < 75) { r = lerp(.36, .50, n); g = lerp(.54, .63, n); b = lerp(.24, .30, n); const k = clamp((h - 1.2) / 3, 0, 1); r = lerp(.8, r, k); g = lerp(.74, g, k); b = lerp(.55, b, k); }
+  else if (h < 120) { const k = (h - 75) / 45; r = lerp(.36, .5, k); g = lerp(.5, .48, k); b = lerp(.26, .44, k); }
+  else if (h < 150) { r = .52; g = .5; b = .47; } else { r = .92; g = .93; b = .96; }
+  for (const t of W.sites) { const d = Math.hypot(x - t.x, z - t.z); if (d < t.R + 12) { const k = clamp((t.R + 12 - d) / 14, 0, 1) * .8; r = lerp(r, .6, k); g = lerp(g, .55, k); b = lerp(b, .45, k); break; } }
+  return [r, g, b];
+}
+function buildWorld(seed, scene) {
+  const rnd = mulberry32(seed), n1 = GN + 1, hs = new Float32Array(n1 * n1);
+  const W = { seed, hs, col: [], grid: new Map(), st: [], q: 0, items: [], towns: [], sites: [], vehSpots: [] };
+  for (let j = 0; j < n1; j++) for (let i = 0; i < n1; i++) {
+    const x = -HALF + i * CS, z = -HALF + j * CS, d = Math.hypot(x, z) / 1500 * (.85 + .3 * vnoise(x / 900 + 3, z / 900 + 9, seed + 999));
+    const e = fbm(x / 650 + 7, z / 650 + 3, seed, 5), v = e * .9 + .3 - d * d * 1.15;
+    hs[j * n1 + i] = v > 0 ? v * v * 150 : v * 60;
+  }
+  // 마을과 외딴 집 자리
+  let tries = 0;
+  while (W.towns.length < 15 && tries++ < 6000) {
+    const x = (rnd() - .5) * 2700, z = (rnd() - .5) * 2700, h = hAt(W, x, z);
+    if (h < 4 || h > 70 || W.towns.some(t => Math.hypot(t.x - x, t.z - z) < 400)) continue;
+    W.towns.push({ x, z, h, R: 55 + rnd() * 55, name: TOWN_NAMES[W.towns.length] });
+  }
+  const huts = []; tries = 0;
+  while (huts.length < 55 && tries++ < 6000) {
+    const x = (rnd() - .5) * 2900, z = (rnd() - .5) * 2900, h = hAt(W, x, z);
+    if (h < 3 || h > 95 || W.towns.some(t => Math.hypot(t.x - x, t.z - z) < t.R + 90) || huts.some(t => Math.hypot(t.x - x, t.z - z) < 70)) continue;
+    huts.push({ x, z, h, R: 13, hut: 1 });
+  }
+  W.sites = W.towns.concat(huts);
+  for (const s of W.sites) {
+    const R = s.R + 60, i0 = Math.max(0, Math.floor((s.x - R + HALF) / CS)), i1 = Math.min(GN, Math.ceil((s.x + R + HALF) / CS)), j0 = Math.max(0, Math.floor((s.z - R + HALF) / CS)), j1 = Math.min(GN, Math.ceil((s.z + R + HALF) / CS));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const d = Math.hypot(-HALF + i * CS - s.x, -HALF + j * CS - s.z); let k = clamp((R - d) / 50, 0, 1); k = k * k * (3 - 2 * k);
+      hs[j * n1 + i] = lerp(hs[j * n1 + i], s.h, k);
+    }
+  }
+  // 지형 메시
+  const pos = new Float32Array(n1 * n1 * 3), colr = new Float32Array(n1 * n1 * 3), idx = new Uint32Array(GN * GN * 6);
+  for (let j = 0; j < n1; j++) for (let i = 0; i < n1; i++) {
+    const k = j * n1 + i, x = -HALF + i * CS, z = -HALF + j * CS; pos[k * 3] = x; pos[k * 3 + 1] = hs[k]; pos[k * 3 + 2] = z;
+    const c = terrainColor(W, x, z, hs[k]); colr[k * 3] = c[0]; colr[k * 3 + 1] = c[1]; colr[k * 3 + 2] = c[2];
+  }
+  let q = 0;
+  for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) { const a = j * n1 + i, b = a + 1, c = a + n1, d = c + 1; idx[q++] = a; idx[q++] = c; idx[q++] = b; idx[q++] = b; idx[q++] = c; idx[q++] = d; }
+  const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); tg.setAttribute('color', new THREE.BufferAttribute(colr, 3)); tg.setIndex(new THREE.BufferAttribute(idx, 1)); tg.computeVertexNormals();
+  const terrain = new THREE.Mesh(tg, new THREE.MeshPhongMaterial({ vertexColors: true, flatShading: true, shininess: 0 })); terrain.matrixAutoUpdate = false; terrain.receiveShadow = true; scene.add(terrain);
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), new THREE.MeshPhongMaterial({ color: 0x2a86a0, specular: 0xbfe8ff, shininess: 90, transparent: true, opacity: .86 })); water.rotation.x = -Math.PI / 2; water.position.y = 0; scene.add(water);
+
+  // 건물
+  const B = new Batch(), WALLS = [0xd9cbb0, 0xb9c4c9, 0xc9a48a, 0xa8b59a, 0xd6d0c4, 0xc7b7a0], ROOFS = [0x7a4b3a, 0x4d5a66, 0x6b6f5a, 0x8a3d3d];
+  const blds = [];
+  for (const t of W.towns) {
+    const m = Math.floor((t.R - 8) / 24);
+    for (let gx = -m; gx <= m; gx++) for (let gz = -m; gz <= m; gz++) {
+      const x = t.x + gx * 24 + (rnd() - .5) * 5, z = t.z + gz * 24 + (rnd() - .5) * 5;
+      if (rnd() > .78 || Math.hypot(x - t.x, z - t.z) > t.R - 9) continue;
+      blds.push({ x, z, w: 8 + Math.floor(rnd() * 7), d: 7 + Math.floor(rnd() * 6), h: rnd() < .2 ? 4.6 : 3.2, base: t.h, town: t }); const nb = blds[blds.length - 1]; nb.nf = nb.w >= 10 && rnd() < .7 ? (nb.w >= 11 && rnd() < .35 ? 3 : 2) : 1; if (rnd() < .09) { nb.ware = 1; nb.nf = 1; nb.w = 18; nb.d = 13; nb.h = 6.2; }
+    }
+    const va = rnd() * 6.28; t.va = va; { const gx = t.x + Math.cos(va + .8) * (t.R + 9), gz = t.z + Math.sin(va + .8) * (t.R + 9); t.gas = [gx, gz]; blds.push({ x: gx - 8.5, z: gz, w: 5, d: 5, h: 3.2, base: t.h, nf: 1 }); W.vehSpots.push([gx + 1.5, gz + 6]); }
+    W.vehSpots.push([t.x + Math.cos(va) * (t.R + 8), t.z + Math.sin(va) * (t.R + 8)]);
+    if (rnd() < .6) W.vehSpots.push([t.x - Math.cos(va) * (t.R + 8), t.z - Math.sin(va) * (t.R + 8)]);
+  }
+  for (const s of huts) { blds.push({ x: s.x, z: s.z, w: 6 + Math.floor(rnd() * 3), d: 6 + Math.floor(rnd() * 2), h: 3.2, base: s.h }); if (rnd() < .15) W.vehSpots.push([s.x + 9, s.z + 6]); }
+  const addItem = (def, n, x, y, z) => W.items.push({ id: W.items.length, def, n, x, y, z });
+  const loot = (x, y, z) => { const [d, n] = rollLoot(rnd); addItem(d, n, x, y, z); if (ITEMS[d].cat === 'weapon') { const a = IDX[ITEMS[d].ammo]; addItem(a, a === IDX.a12 ? 10 : 30, x + .7, y, z + .3); if (rnd() < .5) addItem(a, a === IDX.a12 ? 10 : 30, x - .5, y, z + .6); } };
+  const wall = (alongX, cx, cz, L, y, h, ops, col, bot = -1) => {
+    const t = .3; let cur = -L / 2;
+    const piece = (a0, a1, y0, y1) => { if (a1 - a0 < .02 || y1 - y0 < .02) return; const m = (a0 + a1) / 2, len = a1 - a0, px = alongX ? cx + m : cx, pz = alongX ? cz : cz + m, sx = alongX ? len : t, sz = alongX ? t : len; B.box(px, y + (y0 + y1) / 2, pz, sx, y1 - y0, sz, col); addCol(W, px - sx / 2, y + y0, pz - sz / 2, px + sx / 2, y + y1, pz + sz / 2); };
+    for (const o of ops) {
+      piece(cur, o.c - o.w / 2, bot, h); piece(o.c - o.w / 2, o.c + o.w / 2, bot, o.y0); piece(o.c - o.w / 2, o.c + o.w / 2, o.y1, h); cur = o.c + o.w / 2;
+      for (const yy of o.y0 > .1 ? [o.y0 - .05, o.y1 + .05] : [o.y1 + .05]) B.box(alongX ? cx + o.c : cx, y + yy, alongX ? cz : cz + o.c, alongX ? o.w + .3 : .5, .1, alongX ? .5 : o.w + .3, 0xece6da); // 창틀
+    }
+    piece(cur, L / 2, bot, h);
+  };
+  const slab = (x0, z0, x1, z1, yb, col) => { B.box((x0 + x1) / 2, yb + .12, (z0 + z1) / 2, x1 - x0, .24, z1 - z0, col); addCol(W, x0, yb, z0, x1, yb + .24, z1); };
+  const rail = (x0, z0, x1, z1, yb) => { B.box((x0 + x1) / 2, yb + .45, (z0 + z1) / 2, x1 - x0, .9, z1 - z0, 0x5f5a52); addCol(W, x0, yb, z0, x1, yb + .9, z1); };
+  // +x 방향으로 오르는 계단(폭 1.5, 길이 6). 한 단이 0.44보다 낮아야 걸어 오를 수 있다.
+  const stairs = (x0, z0, yb, rise, col) => { const n = Math.ceil(rise / .36), sh = rise / n, run = 6 / n; for (let k = 0; k < n; k++) { const xa = x0 + k * run, ht = (k + 1) * sh; B.box(xa + run / 2, yb + ht / 2, z0 + .75, run, ht, 1.5, col); addCol(W, xa, yb - .5, z0, xa + run, yb + ht, z0 + 1.5); } };
+  const wins = L => L >= 9 ? [{ c: -L / 4, w: 1.6, y0: 1, y1: 2.2 }, { c: L / 4, w: 1.6, y0: 1, y1: 2.2 }] : [{ c: 0, w: 1.8, y0: 1, y1: 2.2 }];
+  for (const b of blds) {
+    const { x, z, w, d, base: y } = b, nf = b.nf || 1, H = 3.2, FH = H + .24, h = nf > 1 ? H : b.h, col = b.ware ? 0x8e989c : WALLS[Math.floor(rnd() * WALLS.length)], roof = b.ware ? 0x56626b : ROOFS[Math.floor(rnd() * ROOFS.length)], door = nf > 1 || b.ware ? 1 + Math.floor(rnd() * 3) : Math.floor(rnd() * 4);
+    const top = nf > 1 ? y + nf * FH - .24 : y + h, fl = 0x8f8371, zi = z - d / 2 + .3, xs = x - w / 2 + 1.3, xe = xs + 6, n = 3 + Math.floor(w * d / 45);
+    B.box(x, y + .03, z, w + .5, .1, d + .5, 0x8a8378);
+    if (nf === 3 || b.ware) { slab(x - w / 2 - .3, z - d / 2 - .3, x + w / 2 + .3, z + d / 2 + .3, top, roof); for (const s of [-1, 1]) { rail(x - w / 2 - .3, z + s * (d / 2 + .15) - .15, x + w / 2 + .3, z + s * (d / 2 + .15) + .15, top + .24); rail(x + s * (w / 2 + .15) - .15, z - d / 2, x + s * (w / 2 + .15) + .15, z + d / 2, top + .24); } } // 평지붕과 난간
+    else for (let k = 0; k < 3; k++) { const rw = (w + .8) * (1 - k * .34), ry = top + k * .3; B.box(x, ry + .15, z, rw, .3, d + .8, k % 2 ? roof - 0x101010 : roof); addCol(W, x - rw / 2, ry, z - d / 2 - .4, x + rw / 2, ry + .3, z + d / 2 + .4); } // 계단식 박공지붕
+    const sidePos = s => [s < 2, s < 2 ? x : (s === 2 ? x - w / 2 + .15 : x + w / 2 - .15), s < 2 ? (s === 0 ? z - d / 2 + .15 : z + d / 2 - .15) : z, s < 2 ? w : d];
+    if (b.ware) {
+      // 창고: 큰 출입구, 높은 창, 안쪽 다락과 상자
+      for (let s = 0; s < 4; s++) { const [ax, cx, cz, L] = sidePos(s); wall(ax, cx, cz, L, y, h, s === 1 ? [{ c: -4, w: 4, y0: 0, y1: 4 }] : s === 0 ? [] : s === door ? [{ c: -2.5, w: 1.5, y0: 0, y1: 2.2 }, { c: 2.5, w: 2.4, y0: 4.3, y1: 5.5 }] : [{ c: -2.5, w: 2.4, y0: 4.3, y1: 5.5 }, { c: 2.5, w: 2.4, y0: 4.3, y1: 5.5 }], col); }
+      stairs(xs, zi, y, FH, 0x6b6f73); slab(xe, z - d / 2, x + w / 2, z + d / 2, y + H, 0x6b6f73); rail(xe, zi + 1.7, xe + .15, z + d / 2 - .3, y + FH);
+      for (let i = 0; i < 5; i++) { const cx = x - w / 2 + 2 + rnd() * 8, cz = z - 1 + rnd() * (d / 2 - 1.5), s2 = 1.1 + rnd() * .6; B.box(cx, y + s2 / 2, cz, s2, s2, s2, 0x9a7b4f); addCol(W, cx - s2 / 2, y - .2, cz - s2 / 2, cx + s2 / 2, y + s2, cz + s2 / 2); }
+      for (let i = 0; i < 6; i++) loot(x - w / 2 + 1.5 + rnd() * 9, y + .12, z + 1 + (rnd() - .5) * (d - 5));
+      for (let i = 0; i < 4; i++) loot(xe + 1 + rnd() * (w - 9), y + FH + .12, z + (rnd() - .5) * (d - 3));
+    } else for (let f = 0; f < nf; f++) {
+      // 층마다 벽을 세우고, 위층이 있으면 계단과 바닥을 놓는다. 계단은 층마다 반대쪽 벽에 붙인다.
+      const yb = y + f * FH, up = f < nf - 1, ss = f % 2, hs = (f + 1) % 2; // ss: 이 층 계단 쪽, hs: 아래층 계단이 올라오는 쪽
+      for (let s = 0; s < 4; s++) {
+        const [ax, cx, cz, L] = sidePos(s); let ops;
+        if (f === 0) ops = s === door ? [{ c: (rnd() - .5) * (L - 3.4), w: 1.5, y0: 0, y1: 2.2 }] : nf > 1 && s === 0 ? [] : [{ c: (rnd() - .5) * (L - 3.6), w: 1.8, y0: 1.0, y1: 2.2 }];
+        else ops = f === nf - 1 && s === 2 ? [{ c: 0, w: 1.5, y0: 0, y1: 2.2 }] : up && s === ss ? [] : wins(L);
+        wall(ax, cx, cz, L, yb, h, ops, col, f ? 0 : -1);
+      }
+      if (up) {
+        const z0 = ss ? z + d / 2 - 1.8 : zi, za = ss ? z - d / 2 : zi + 1.7, zb = ss ? z + d / 2 - 2 : z + d / 2, zc = ss ? zb : z - d / 2, zd = ss ? z + d / 2 : za;
+        stairs(xs, z0, yb, FH, 0x7d6f5c); slab(x - w / 2, za, x + w / 2, zb, yb + H, fl); slab(x - w / 2, zc, xs, zd, yb + H, fl); slab(xe, zc, x + w / 2, zd, yb + H, fl);
+      }
+      if (nf > 1 && (f === 0 || f === nf - 1)) { const sg = f === 0 || hs === 0 ? 1 : -1; wall(false, x + .5, z + sg * 1.2, d - 3, yb, H, [{ c: (rnd() - .5) * (d - 6.4), w: 1.5, y0: 0, y1: 2.2 }], col - 0x0c0c0c, f ? 0 : -1); }
+      if (f && f === nf - 1) { const bx = x - w / 2; slab(bx - 1.8, z - 2, bx, z + 2, yb - .24, fl); rail(bx - 1.8, z - 2, bx - 1.65, z + 2, yb); rail(bx - 1.65, z - 2, bx, z - 1.85, yb); rail(bx - 1.65, z + 1.85, bx, z + 2, yb); } // 발코니
+      const nl = f ? 2 + Math.floor(w * d / 60) : n;
+      for (let i = 0; i < nl; i++) nf > 1 ? loot(x + (rnd() - .5) * (w - 2.6), yb + .12, z + (rnd() - .5) * (d - 5.6)) : loot(x + (rnd() - .5) * (w - 2.6), y + .12, z + (rnd() - .5) * (d - 2.6));
+    }
+    if (rnd() < .6) { const cx = x + (rnd() < .5 ? -1 : 1) * (w / 2 + 1.6), cz = z + (rnd() - .5) * d; B.box(cx, y + .5, cz, 1.2, 1.4, 1.2, 0x9a7b4f); addCol(W, cx - .6, y - .2, cz - .6, cx + .6, y + 1.2, cz + .6); }
+    if (b.town && rnd() < .35) loot(x + (rnd() < .5 ? -1 : 1) * (w / 2 + 2.5), y + .1, z + (rnd() - .5) * d);
+  }
+  // 마을마다 망루와 컨테이너 야적장
+  const CONT = [0xb5523b, 0x3f6f8f, 0x4f7a52, 0xc79a3a];
+  for (const t of W.towns) {
+    const a = t.va + 1.6, tx = t.x + Math.cos(a) * (t.R + 5), tz = t.z + Math.sin(a) * (t.R + 5), y = t.h, py = y + 3.44;
+    stairs(tx - 8.5, tz - 2.5, y, 3.44, 0x6f5a41); slab(tx - 2.5, tz - 2.5, tx + 2.5, tz + 2.5, py - .24, 0x7b6547);
+    for (const [ox, oz] of [[-2.3, -2.3], [2.3, -2.3], [-2.3, 2.3], [2.3, 2.3]]) { B.box(tx + ox, y + 2.9, tz + oz, .4, 7.4, .4, 0x5b4a36); addCol(W, tx + ox - .2, y - 1, tz + oz - .2, tx + ox + .2, py - .24, tz + oz + .2); }
+    rail(tx + 2.35, tz - 2.5, tx + 2.5, tz + 2.5, py); rail(tx - 2.5, tz + 2.35, tx + 2.5, tz + 2.5, py); rail(tx - 2.5, tz - 2.5, tx + 2.5, tz - 2.35, py); rail(tx - 2.5, tz - 1, tx - 2.35, tz + 2.5, py);
+    slab(tx - 2.9, tz - 2.9, tx + 2.9, tz + 2.9, py + 2.9, 0x4d5a66);
+    loot(tx + .8, py + .12, tz + .6); loot(tx - .6, py + .12, tz + 1.2);
+    { const [gx, gz] = t.gas; slab(gx - 5, gz - 3.5, gx + 5, gz + 3.5, y + 4.4, 0xd8d2c4); B.box(gx, y + 4.52, gz, 10.3, .5, 7.3, 0xc0453a);
+      for (const [ox, oz] of [[-4.4, -2.9], [4.4, -2.9], [-4.4, 2.9], [4.4, 2.9]]) { B.box(gx + ox, y + 1.7, gz + oz, .35, 5.4, .35, 0xe6e1d6); addCol(W, gx + ox - .18, y - 1, gz + oz - .18, gx + ox + .18, y + 4.4, gz + oz + .18); }
+      for (const ox of [-2, 2]) { B.box(gx + ox, y + .1, gz, 1.6, .2, 3.4, 0x9a968c); B.box(gx + ox, y + .95, gz, .7, 1.5, .5, 0xc0453a); addCol(W, gx + ox - .35, y - .5, gz - .25, gx + ox + .35, y + 1.7, gz + .25); }
+      loot(gx, y + .12, gz + 1.5); loot(gx - 3, y + .12, gz - 1.5); }
+    const cxs = t.x - Math.cos(a) * (t.R + 9), czs = t.z - Math.sin(a) * (t.R + 9), nc = 3 + Math.floor(rnd() * 4);
+    for (let i = 0; i < nc; i++) {
+      const cx = cxs + (i % 3 - 1) * 3.4, cz = czs + Math.floor(i / 3) * 7.2, c = CONT[Math.floor(rnd() * 4)];
+      B.box(cx, y + 1.3, cz, 2.5, 2.6, 6.1, c); addCol(W, cx - 1.25, y - 1, cz - 3.05, cx + 1.25, y + 2.6, cz + 3.05);
+      if (rnd() < .4) { const c2 = CONT[Math.floor(rnd() * 4)]; B.box(cx, y + 3.9, cz, 2.5, 2.6, 6.1, c2); addCol(W, cx - 1.25, y + 2.6, cz - 3.05, cx + 1.25, y + 5.2, cz + 3.05); }
+    }
+    loot(cxs + 1.7, y + .12, czs + 3.6); loot(cxs - 1.7, y + .12, czs - 3.4);
+  }
+  const bm = B.mesh(new THREE.MeshLambertMaterial({ vertexColors: true })); bm.castShadow = bm.receiveShadow = true; scene.add(bm);
+
+  // 나무와 바위
+  const trees = [], rocks = []; const clear = (x, z, pad) => !W.sites.some(s => Math.hypot(s.x - x, s.z - z) < s.R + pad);
+  for (let i = 0; i < 5200 && trees.length < 2800; i++) {
+    const x = (rnd() - .5) * 3000, z = (rnd() - .5) * 3000, h = hAt(W, x, z);
+    if (h < 2.5 || h > 125 || !clear(x, z, 6)) continue;
+    if (vnoise(x / 180, z / 180, seed + 77) < .52 && rnd() > .12) continue;
+    trees.push([x, h, z, .8 + rnd() * .8, rnd()]);
+  }
+  for (let i = 0; i < 900 && rocks.length < 380; i++) { const x = (rnd() - .5) * 3000, z = (rnd() - .5) * 3000, h = hAt(W, x, z); if (h < 1 || !clear(x, z, 4)) continue; rocks.push([x, h, z, 1 + rnd() * 2.6, rnd() * 6]); }
+  const dm = new THREE.Object3D(), cc = new THREE.Color();
+  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(.22, .34, 3, 5), new THREE.MeshLambertMaterial({ color: 0x6b4a2e }), trees.length);
+  const leaf = new THREE.InstancedMesh(new THREE.ConeGeometry(2.3, 5.2, 7), new THREE.MeshLambertMaterial({ color: 0xffffff }), trees.length);
+  const leaf2 = new THREE.InstancedMesh(new THREE.ConeGeometry(1.6, 4.2, 7), new THREE.MeshLambertMaterial({ color: 0xffffff }), trees.length);
+  trees.forEach((t, i) => {
+    dm.position.set(t[0], t[1] + 1.5 * t[3], t[2]); dm.scale.setScalar(t[3]); dm.rotation.set(0, t[4] * 6, 0); dm.updateMatrix(); trunk.setMatrixAt(i, dm.matrix);
+    dm.position.y = t[1] + 4.9 * t[3]; dm.updateMatrix(); leaf.setMatrixAt(i, dm.matrix); dm.position.y = t[1] + 7.6 * t[3]; dm.updateMatrix(); leaf2.setMatrixAt(i, dm.matrix); leaf2.setColorAt(i, cc.setRGB(.2 + t[4] * .12, .45 + t[4] * .16, .23 + t[4] * .06));
+    leaf.setColorAt(i, cc.setRGB(.16 + t[4] * .12, .38 + t[4] * .16, .2 + t[4] * .06)); addCol(W, t[0] - .3, t[1] - 1, t[2] - .3, t[0] + .3, t[1] + 4, t[2] + .3);
+  });
+  const rock = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0x8b8a86 }), rocks.length);
+  rocks.forEach((r, i) => { dm.position.set(r[0], r[1] + r[3] * .25, r[2]); dm.scale.set(r[3], r[3] * .7, r[3]); dm.rotation.set(0, r[4], 0); dm.updateMatrix(); rock.setMatrixAt(i, dm.matrix); const e = r[3] * .7; addCol(W, r[0] - e, r[1] - 1, r[2] - e, r[0] + e, r[1] + r[3] * .75, r[2] + e); });
+  for (const m of [trunk, leaf, leaf2, rock]) { m.frustumCulled = false; m.castShadow = true; scene.add(m); }
+
+  // 차량 추가 자리, 폭풍 원, 수송기 경로, 보급
+  for (let i = 0; i < 40 && W.vehSpots.length < 30; i++) { const x = (rnd() - .5) * 2600, z = (rnd() - .5) * 2600; if (hAt(W, x, z) > 2 && hAt(W, x, z) < 80 && clear(x, z, 5)) W.vehSpots.push([x, z]); }
+  const C = [{ x: 0, z: 0, r: 2400 }];
+  for (let i = 0; i < PHASES.length; i++) {
+    const p = C[i], r = PHASES[i].r; let x = p.x, z = p.z;
+    for (let k = 0; k < 30; k++) { const a = rnd() * 6.283, d = Math.sqrt(rnd()) * (i === 0 ? 650 : Math.max(0, p.r - r) * .9); x = p.x + Math.cos(a) * d; z = p.z + Math.sin(a) * d; if (hAt(W, x, z) > 3) break; }
+    C.push({ x, z, r });
+  }
+  W.circles = C;
+  const pa = rnd() * 6.283, px = (rnd() - .5) * 700, pz = (rnd() - .5) * 700;
+  W.plane = { dx: Math.cos(pa), dz: Math.sin(pa), sx: px - Math.cos(pa) * 1750, sz: pz - Math.sin(pa) * 1750, len: 3500, dur: 50, alt: 430 };
+  W.drops = [[1, 280], [3, 600]].map(([ci, t], n) => { const c = C[ci + 1]; let x = c.x, z = c.z; for (let k = 0; k < 20; k++) { const a = rnd() * 6.283, d = rnd() * c.r * .7; x = c.x + Math.cos(a) * d; z = c.z + Math.sin(a) * d; if (hAt(W, x, z) > 2) break; } return { n, t, x, z, y: hAt(W, x, z) }; });
+
+  // 지도 이미지
+  const mc = document.createElement('canvas'); mc.width = mc.height = 512; const mx = mc.getContext('2d'), img = mx.createImageData(512, 512);
+  for (let j = 0; j < 512; j++) for (let i = 0; i < 512; i++) {
+    const x = -HALF + (i + .5) / 512 * MAP, z = -HALF + (j + .5) / 512 * MAP, h = hAt(W, x, z); let c;
+    if (h < 0) c = [.18 + h * .002, .5 + h * .004, .62]; else { c = terrainColor(W, x, z, h); const s = clamp(1 + (h - hAt(W, x + 8, z + 8)) * .06, .7, 1.25); c = [c[0] * s, c[1] * s, c[2] * s]; }
+    const k = (j * 512 + i) * 4; img.data[k] = clamp(c[0], 0, 1) * 255; img.data[k + 1] = clamp(c[1], 0, 1) * 255; img.data[k + 2] = clamp(c[2], 0, 1) * 255; img.data[k + 3] = 255;
+  }
+  mx.putImageData(img, 0, 0); mx.fillStyle = '#3a3630';
+  for (const b of blds) mx.fillRect((b.x - b.w / 2 + HALF) / MAP * 512, (b.z - b.d / 2 + HALF) / MAP * 512, Math.max(1.5, b.w / MAP * 512), Math.max(1.5, b.d / MAP * 512));
+  W.map = mc; W.blds = blds;
+  return W;
+}
