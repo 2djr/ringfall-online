@@ -19,39 +19,46 @@ const server = http.createServer((req, res) => {
 });
 
 const wss = new WebSocketServer({ server, maxPayload: MAX_MSG });
-const banned = new Set(), peers = new Map(), dirty = new Set(); // id -> { ws, pr, admin, tries }
-const sendAll = (msg, except) => { const s = JSON.stringify(msg); for (const p of peers.values()) if (p !== except && p.ws.readyState === 1) p.ws.send(s); };
+// 방: ''는 수업 방(관리자 = 비밀번호). 그 밖의 코드는 학생이 만든 연습 방으로, 처음 들어온 사람이 방장이 되어 시작 신호를 보낼 수 있다.
+const MAX_ROOMS = 60, MAX_ROOM_PEERS = 16, rooms = new Map();
+const newRoom = () => ({ peers: new Map(), dirty: new Set(), banned: new Set(), owner: null }); // peers: id -> { ws, pr, admin, tries }
+rooms.set('', newRoom());
+const sendAll = (R, msg, except) => { const s = JSON.stringify(msg); for (const p of R.peers.values()) if (p !== except && p.ws.readyState === 1) p.ws.send(s); };
 const samePw = pw => { const a = crypto.createHash('sha256').update(String(pw)).digest(), b = crypto.createHash('sha256').update(ADMIN_PASSWORD).digest(); return !!ADMIN_PASSWORD && crypto.timingSafeEqual(a, b); };
 
 wss.on('connection', ws => {
-  let me = null;
+  let me = null, R = null, code = '';
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch (e) { return; }
     if (!m || typeof m !== 'object') return;
     if (!me) {
-      // 첫 메시지는 자기 id. 다시 접속한 사람은 같은 id로 돌아온다.
+      // 첫 메시지는 자기 id와 방 코드. 다시 접속한 사람은 같은 id로 돌아온다.
       if (m.t !== 'hi' || typeof m.id !== 'string' || !/^[a-z0-9]{8,16}$/.test(m.id)) { ws.close(); return; }
-      const old = peers.get(m.id);
-      if (!old && peers.size >= MAX_PEERS) { ws.send(JSON.stringify({ t: 'full' })); ws.close(); return; }
+      code = typeof m.room === 'string' && /^[A-Z0-9]{4,6}$/.test(m.room) ? m.room : '';
+      R = rooms.get(code);
+      if (!R) { if (rooms.size >= MAX_ROOMS) { ws.send(JSON.stringify({ t: 'full' })); ws.close(); return; } R = newRoom(); R.owner = m.id; rooms.set(code, R); }
+      const old = R.peers.get(m.id);
+      if (!old && R.peers.size >= (code ? MAX_ROOM_PEERS : MAX_PEERS)) { ws.send(JSON.stringify({ t: 'full' })); ws.close(); return; }
       if (old) old.ws.close();
-      me = { id: m.id, ws, pr: old ? old.pr : {}, admin: false, tries: 0 }; peers.set(me.id, me);
-      ws.send(JSON.stringify({ t: 'hello', peers: [...peers.values()].filter(p => p !== me).map(p => [p.id, p.pr]) }));
+      me = { id: m.id, ws, pr: old ? old.pr : {}, admin: !!code && R.owner === m.id, tries: 0 }; R.peers.set(me.id, me);
+      ws.send(JSON.stringify({ t: 'hello', owner: me.admin, peers: [...R.peers.values()].filter(p => p !== me).map(p => [p.id, p.pr]) }));
       return;
     }
-    if (m.t === 'pres' && m.pr && typeof m.pr === 'object' && !Array.isArray(m.pr)) { if (banned.has(me.id) && m.pr.r === 'p') m.pr.r = '-'; me.pr = m.pr; dirty.add(me.id); } // 강퇴된 사람은 참가자로 표시되지 않는다
+    if (m.t === 'pres' && m.pr && typeof m.pr === 'object' && !Array.isArray(m.pr)) { if (R.banned.has(me.id) && m.pr.r === 'p') m.pr.r = '-'; me.pr = m.pr; R.dirty.add(me.id); } // 강퇴된 사람은 참가자로 표시되지 않는다
     else if (m.t === 'admin') {
+      if (code) { ws.send(JSON.stringify({ t: 'admin', ok: me.admin })); return; } // 연습 방에서는 비밀번호가 통하지 않는다
       if (++me.tries > 5) { ws.close(); return; } // 비밀번호 무작위 대입 방지
       me.admin = samePw(m.pw); ws.send(JSON.stringify({ t: 'admin', ok: me.admin }));
     }
     else if (m.t === 'emit' && me.admin && typeof m.topic === 'string' && m.topic.length <= 16) {
-      if (m.topic === 'kick' && m.data && typeof m.data === 'object') { if (m.data.clear) banned.clear(); else if (typeof m.data.id === 'string') { banned.add(m.data.id); const p = peers.get(m.data.id); if (p) { p.pr = Object.assign({}, p.pr, { r: '-' }); dirty.add(p.id); } } }
-      sendAll({ t: 'emit', peer: me.id, topic: m.topic, data: m.data }, me);
+      if (m.topic === 'kick' && m.data && typeof m.data === 'object') { if (m.data.clear) R.banned.clear(); else if (typeof m.data.id === 'string') { R.banned.add(m.data.id); const p = R.peers.get(m.data.id); if (p) { p.pr = Object.assign({}, p.pr, { r: '-' }); R.dirty.add(p.id); } } }
+      sendAll(R, { t: 'emit', peer: me.id, topic: m.topic, data: m.data }, me);
     }
   });
-  ws.on('close', () => { if (me && peers.get(me.id) === me) { peers.delete(me.id); dirty.delete(me.id); sendAll({ t: 'left', peer: me.id }); } });
+  ws.on('close', () => { if (me && R.peers.get(me.id) === me) { R.peers.delete(me.id); R.dirty.delete(me.id); sendAll(R, { t: 'left', peer: me.id }); if (code && !R.peers.size) setTimeout(() => { if (!R.peers.size && rooms.get(code) === R) rooms.delete(code); }, 30000); } }); // 방장이 새로고침해도 30초 안에 돌아오면 방이 남는다
   ws.on('error', () => { });
 });
 // 상태 변화는 50ms마다 묶어서 보낸다.
-setInterval(() => { if (!dirty.size) return; const u = []; for (const id of dirty) { const p = peers.get(id); if (p) u.push([id, p.pr]); } dirty.clear(); const s = JSON.stringify({ t: 'pres', u }); for (const p of peers.values()) if (p.ws.readyState === 1) p.ws.send(s); }, 50);
+setInterval(() => { for (const R of rooms.values()) { if (!R.dirty.size) continue; const u = []; for (const id of R.dirty) { const p = R.peers.get(id); if (p) u.push([id, p.pr]); } R.dirty.clear(); const s = JSON.stringify({ t: 'pres', u }); for (const p of R.peers.values()) if (p.ws.readyState === 1) p.ws.send(s); } }, 50);
 
 server.listen(PORT, () => console.log('링폴 서버 시작: 포트 ' + PORT));

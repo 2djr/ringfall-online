@@ -167,7 +167,7 @@ function clearMatch() {
 }
 function startMatch(o) {
   clearMatch();
-  M = { ts: o.ts || 1, tm: o.tm || [], teams: {}, team: null, smokes: [], mySmokes: [], id: o.id, seed: o.seed, nb: o.nb, df: o.df || 1, solo: !!o.solo, t0: now() - o.t, t: o.t, over: false, host: !!o.solo || S.admin, spect: S.admin && !o.solo, hitSeq: 0, myHits: [], hostHits: [], lastSeq: {}, picked: [], gone: new Set(), kills: 0, total: 0, lseq: 0, botsSynced: false, drops: [false, false], zone: null, mark: null };
+  M = { ts: o.ts || 1, tm: o.tm || [], teams: {}, team: null, smokes: [], mySmokes: [], id: o.id, seed: o.seed, nb: o.nb, df: o.df || 1, solo: !!o.solo, t0: now() - o.t, t: o.t, over: false, host: !!o.solo || S.admin, spect: S.admin && !o.solo && !S.hostPlay, hitSeq: 0, myHits: [], hostHits: [], lastSeq: {}, picked: [], gone: new Set(), kills: 0, total: 0, lseq: 0, botsSynced: false, drops: [false, false], zone: null, mark: null };
   for (const e of M.tm) if (Array.isArray(e)) M.teams[e[0]] = e[1];
   scene = new THREE.Scene(); scene.background = new THREE.Color(0xc6dcea); scene.fog = new THREE.Fog(0xcfe0ea, 320, 2000);
   scene.add(new THREE.HemisphereLight(0xd6e8ff, 0x8a8068, 1.0)); sun = new THREE.DirectionalLight(0xfff0d0, 2.4); scene.add(sun, sun.target);
@@ -311,13 +311,14 @@ function pushPresence(force) {
   const pm = S.admin ? S.peers.filter(q => S.ping[q.peer] != null).slice(0, 60).map(q => [q.peer, S.ping[q.peer]]) : null;
   if (M && !M.solo && M.spect) p = Object.assign(clr, { n: '관리자', r: 'a', m: M.id, bots: bots.map(b => [r1(b.pos.x), r1(b.pos.y), r1(b.pos.z), r1(b.yaw), b.alive ? STC[b.state] + (b.crouch ? 8 : 0) : 0, b.wIdx, b.fseq % 1000]), bh: M.hostHits, follow: spec.target && actors.has(spec.target) ? { of: spec.target } : { none: 1 }, pm });
   else if (M && !M.solo && me) p = { n: S.name, r: 'p', m: M.id, p: [r1(me.pos.x), r1(me.pos.y), r1(me.pos.z)], a: [r2(me.yaw), r2(me.pitch)], s: STC[me.state], c: me.prone ? 2 : me.crouch ? 1 : 0, w: me.wIdx, hp: Math.ceil(me.hp), k: M.kills, f: me.shotSeq, ft: me.lastShot, h: M.myHits, pk: M.picked, v: me.veh ? [me.veh.id, r1(me.veh.pos.x), r1(me.veh.pos.y), r1(me.veh.pos.z), r2(me.veh.yaw)] : null, d: me.death, z: Math.round(camera.fov), g: me.gear, bots: null, bh: null, pg: S.pg || null, kd: me.state === 'down' ? me.downBy : null, rv: me.rv || null, sm: M.mySmokes, vd: vehicles.filter(v => v.dmgMine > 0).map(v => [v.id, Math.round(v.dmgMine)]) };
-  else p = Object.assign(clr, { n: S.admin ? '관리자' : S.name, r: S.admin ? 'a' : S.joined ? 'p' : '-', m: 0, solo: M && M.solo ? 1 : 0, pm, pg: S.admin ? null : S.pg || null });
+  else p = Object.assign(clr, { n: S.admin && !S.hostPlay ? '관리자' : S.name, r: S.admin && !S.hostPlay ? 'a' : S.joined ? 'p' : '-', m: 0, solo: M && M.solo ? 1 : 0, pm, pg: S.admin ? null : S.pg || null });
+  if (M && !M.solo && M.host && !M.spect && me) Object.assign(p, { bots: bots.map(b => [r1(b.pos.x), r1(b.pos.y), r1(b.pos.z), r1(b.yaw), b.alive ? STC[b.state] + (b.crouch ? 8 : 0) : 0, b.wIdx, b.fseq % 1000]), bh: M.hostHits, pm }); // 연습 방 방장은 직접 뛰면서 봇도 돌린다
   S.room.presence(p).catch(() => { });
 }
 function syncPeer(peer) {
   if (peer.sameTab || peer.kind !== 'viewer' || !M || M.solo) return;
   const pr = peer.presence || {}, id = peer.peer;
-  if (pr.r === 'a' && pr.m === M.id && id === S.hostPeer && !M.host) { if (Array.isArray(pr.bots)) syncHostBots(pr.bots); if (Array.isArray(pr.bh)) applyHits(pr.bh, 'H', null); return; }
+  if (pr.m === M.id && id === S.hostPeer && !M.host) { if (Array.isArray(pr.bots)) syncHostBots(pr.bots); if (Array.isArray(pr.bh)) applyHits(pr.bh, 'H', null); if (pr.r === 'a') return; }
   let a = actors.get(id);
   if (pr.r !== 'p' || pr.m !== M.id || !Array.isArray(pr.p)) { if (a) dropPeer(id); return; }
   if (!a) {
@@ -368,6 +369,7 @@ async function initNet() {
   if (window.PRACTICE) { S.netReady = true; renderLobby(); return; } // 연습판은 방에 들어가지 않는다
   let room = null;
   try { if (window.claude && claude.use) { const user = await claude.use('user'); S.canAdmin = S.admin = !!(user && await user.canEdit()); } } catch (e) { }
+  S.hostPlay = S.admin && !!(window.RF_ROOM && RF_ROOM.code); // 학생이 만든 연습 방의 방장
   renderLobby();
   try { if (window.claude && claude.use) room = await claude.use('room'); } catch (e) { }
   S.room = room; S.netReady = true; renderLobby(); if (!room) return;
@@ -403,13 +405,14 @@ setInterval(() => { if (M && M.host && !M.solo && now() - lastFrame > .4) { cons
 function renderLobby() {
   S.lobbyDirty = false; if (M) return;
   const players = S.peers.filter(p => p.kind === 'viewer' && p.presence && p.presence.r === 'p');
-  show('lbJoin', !S.admin && !S.joined); show('lbWait', !S.admin && S.joined); show('lbAdmin', S.admin);
+  show('lbJoin', (!S.admin || S.hostPlay) && !S.joined); show('lbWait', (!S.admin || S.hostPlay) && S.joined); show('lbAdmin', S.admin);
   const ul = $('lbList'); ul.textContent = '';
   const tsel = S.admin ? clamp(+$('teamN').value | 0, 1, 4) : 1; let pi = 0;
   for (const p of players) { const li = document.createElement('li'); li.textContent = (tsel > 1 ? '[' + (Math.floor(pi++ / tsel) + 1) + '팀] ' : '') + String(p.presence.n || '학생').slice(0, 12) + (p.sameTab ? ' (나)' : '') + (p.presence.solo ? ' · 연습 중' : '') + (S.admin && S.ping[p.peer] != null ? ' · 핑 ' + S.ping[p.peer] + ' ms' : !S.admin && p.sameTab && S.myPing != null ? ' · 핑 ' + S.myPing + ' ms' : ''); if (S.admin && S.room && !p.sameTab) { const k = document.createElement('button'); k.type = 'button'; k.className = 'btn ghost'; k.style.cssText = 'padding:2px 8px;margin-left:8px;font-size:12px'; k.textContent = '강퇴'; k.onpointerdown = () => { S.room.emit('kick', { id: p.peer }).catch(() => { }); S.note = String(p.presence.n || '학생').slice(0, 12) + ' 님을 내보냈습니다.'; S.noteT = now() + 4; S.lobbyDirty = true; }; li.append(k); } ul.append(li); }
   setText('lbCount', players.length + '명');
   let st = '';
   if (!S.netReady) st = '서버에 연결하는 중…'; else if (!S.room) st = '멀티플레이에 연결할 수 없습니다. 혼자 연습은 할 수 있습니다.';
+  else if (S.hostPlay) st = S.joined ? '친구가 코드로 들어오면 오른쪽 목록에 나타납니다. 방식과 봇 수를 고르고 게임 시작을 누르세요.' : '닉네임을 정하고 입장한 뒤 게임을 시작하세요.';
   else if (S.admin) st = '학생이 입장하면 오른쪽 목록에 나타납니다. 준비되면 게임 시작을 누르세요.';
   else if (now() - S.hostSeen > 5) st = '관리자가 접속하기를 기다리는 중입니다.';
   else if (S.hostState === 'run') st = '게임이 진행 중입니다. 다음 판이 시작되면 자동으로 참가합니다.';
@@ -426,7 +429,7 @@ function initLobby() {
     S.name = n; S.joined = true; try { localStorage.setItem('rf_nick', n); } catch (e2) { } audio(); renderLobby(); pushPresence(true);
   });
   $('btnSolo').onclick = () => { audio(); if (!S.name) S.name = $('nick').value.trim().slice(0, 12) || '나'; boot(() => startMatch({ id: 1, seed: (Math.random() * 1e9) | 0, t: 0, nb: $('pBots') ? clamp(+$('pBots').value | 0, 1, 39) : 39, df: $('pDiff') ? clamp(+$('pDiff').value, .3, 2) : 1, solo: true })); };
-  $('btnStart').onclick = () => { audio(); const nb = clamp(+$('botN').value | 0, 0, 30), ts = clamp(+$('teamN').value | 0, 1, 4); boot(() => { startMatch({ id: (Date.now() % 1e9) | 0, seed: (Math.random() * 1e9) | 0, t: 0, nb, ts, tm: makeTeams(ts) }); S.room.emit('state', stateMsg()).catch(() => { }); }); };
+  $('btnStart').onclick = () => { audio(); if (S.hostPlay && !S.joined) { S.note = '먼저 닉네임을 정하고 입장하세요.'; S.noteT = now() + 4; renderLobby(); return; } const nb = clamp(+$('botN').value | 0, 0, 30), ts = clamp(+$('teamN').value | 0, 1, 4); boot(() => { startMatch({ id: (Date.now() % 1e9) | 0, seed: (Math.random() * 1e9) | 0, t: 0, nb, ts, tm: makeTeams(ts) }); S.room.emit('state', stateMsg()).catch(() => { }); }); };
   $('teamN').onchange = renderLobby;
   $('btnEnd').onclick = () => { if (S.room) { S.room.emit('state', { ph: 'lobby' }).catch(() => { }); S.room.emit('kick', { clear: 1 }).catch(() => { }); } backToLobby(); };
   // 초기화: 새 맵으로 새 판을 바로 시작한다. 학생은 판 번호가 바뀐 것을 보고 따라온다.
@@ -435,7 +438,7 @@ function initLobby() {
   $('btnAdmin').onclick = async () => { if (!S.canAdmin && window.RF_ADMIN_LOGIN) S.canAdmin = await RF_ADMIN_LOGIN(); if (!S.canAdmin) { S.note = window.RF_ADMIN_LOGIN ? '비밀번호가 맞지 않습니다.' : '관리자 모드는 이 페이지의 소유자와 편집자만 쓸 수 있습니다.'; S.noteT = now() + 5; } else { S.admin = !S.admin; S.joined = false; S.note = null; } renderLobby(); pushPresence(true); };
   $('btnFree').onclick = () => { spec.target = null; show('spechud', false); };
   $('btnAgain').onclick = () => { if (M && M.solo) $('btnSolo').click(); else backToLobby(); };
-  $('btnLobby').onclick = () => { if (M && !M.solo && !M.over && me && me.alive) return; if (M && !M.solo) { show('result', false); return; } backToLobby(); };
+  $('btnLobby').onclick = () => { if (M && !M.solo && S.hostPlay) { $('btnEnd').onclick(); return; } if (M && !M.solo && !M.over && me && me.alive) return; if (M && !M.solo) { show('result', false); return; } backToLobby(); };
 }
 function boot(fn) { setText('lbStatus', '섬을 만드는 중…'); setTimeout(fn, 40); }
 
