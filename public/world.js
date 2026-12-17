@@ -1,6 +1,24 @@
 'use strict';
 // ===== 공용 유틸 / 아이템 정의 / 월드 생성 (시드 기반: 모든 접속자가 같은 맵을 만든다) =====
 const MAP = 3200, HALF = 1600, GN = 256, CS = MAP / GN, CELL = 16;
+// 색은 선형 공간에서 계산하고 화면에 낼 때 sRGB로 바꾼다. 16진수 색은 여기서 한 번에 선형으로 변환한다.
+{ const sh = THREE.Color.prototype.setHex; THREE.Color.prototype.setHex = function (h) { sh.call(this, h); return this.convertSRGBToLinear(); }; }
+const lin = v => Math.pow(v, 2.2);
+// 절차적 질감: 외부 그림 파일 없이 캔버스로 만든다.
+let TEX = null;
+function makeTextures() {
+  if (TEX) return TEX;
+  const mk = (n, fn, srgb) => { const c = document.createElement('canvas'); c.width = c.height = n; const x = c.getContext('2d'), im = x.createImageData(n, n); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const v = fn(i, j, n), k = (j * n + i) * 4; im.data[k] = v[0]; im.data[k + 1] = v[1]; im.data[k + 2] = v[2]; im.data[k + 3] = 255; } x.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; if (srgb) t.encoding = THREE.sRGBEncoding; return t; };
+  const r = mulberry32(4242), wv = (i, j, n, a, b) => Math.sin(i / n * 6.283 * a) * Math.sin(j / n * 6.283 * b);
+  TEX = {
+    ground: mk(256, (i, j, n) => { const v = 200 + r() * 55, d = r() < .08 ? -45 : 0; return [v + d - 6, v + d, v + d - 14]; }, true),
+    wall: mk(256, (i, j, n) => { let v = 222 + r() * 30 + wv(i, j, n, 2, 3) * 10; if (j % 32 < 2) v -= 26; if ((i + (Math.floor(j / 32) % 2) * 32) % 64 < 1) v -= 14; return [v, v, v - 4]; }, true),
+    leaf: mk(128, () => { const v = 150 + r() * 105; return [v - 12, v, v - 30]; }, true),
+    bark: mk(64, (i, j, n) => { const v = 170 + r() * 50 + Math.sin(i / n * 6.283 * 9) * 30; return [v, v - 8, v - 16]; }, true),
+    water: mk(256, (i, j, n) => { const h = (x, y) => wv(x, y, n, 3, 2) + .6 * wv(x + 30, y, n, 5, 7) + .35 * wv(x, y + 17, n, 11, 9), dx = h(i + 1, j) - h(i - 1, j), dy = h(i, j + 1) - h(i, j - 1); return [128 + dx * 420, 128 + dy * 420, 255]; }, false),
+  };
+  return TEX;
+}
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t;
 function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function hash2(ix, iz, seed) { let h = Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263) ^ seed; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; }
@@ -60,17 +78,17 @@ function rollLoot(rnd) {
 
 // ---------- 박스 배치 메시 ----------
 class Batch {
-  constructor() { this.p = []; this.n = []; this.c = []; this.i = []; }
+  constructor() { this.p = []; this.n = []; this.c = []; this.i = []; this.u = []; }
   box(cx, cy, cz, sx, sy, sz, col) {
     const x0 = cx - sx / 2, x1 = cx + sx / 2, y0 = cy - sy / 2, y1 = cy + sy / 2, z0 = cz - sz / 2, z1 = cz + sz / 2;
-    const r = (col >> 16 & 255) / 255, g = (col >> 8 & 255) / 255, b = (col & 255) / 255;
+    const r = lin((col >> 16 & 255) / 255), g = lin((col >> 8 & 255) / 255), b = lin((col & 255) / 255);
     const F = [
       [1, 0, 0, .86, x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1], [-1, 0, 0, .8, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0],
       [0, 1, 0, 1, x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0], [0, -1, 0, .55, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1],
       [0, 0, 1, .93, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1], [0, 0, -1, .75, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0]];
     for (const f of F) {
       const base = this.p.length / 3;
-      for (let k = 0; k < 4; k++) { this.p.push(f[4 + k * 3], f[5 + k * 3], f[6 + k * 3]); this.n.push(f[0], f[1], f[2]); this.c.push(r * f[3], g * f[3], b * f[3]); }
+      for (let k = 0; k < 4; k++) { this.p.push(f[4 + k * 3], f[5 + k * 3], f[6 + k * 3]); this.n.push(f[0], f[1], f[2]); this.c.push(r * f[3], g * f[3], b * f[3]); const X = f[4 + k * 3], Y = f[5 + k * 3], Z = f[6 + k * 3]; this.u.push((f[0] ? Z : X) / 3, (f[1] ? Z : Y) / 3); }
       this.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
   }
@@ -78,7 +96,7 @@ class Batch {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2));
     g.setIndex(this.p.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(this.i, 1) : this.i);
     const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; return m;
   }
@@ -201,16 +219,19 @@ function buildWorld(seed, scene) {
     }
   }
   // 지형 메시
-  const pos = new Float32Array(n1 * n1 * 3), colr = new Float32Array(n1 * n1 * 3), idx = new Uint32Array(GN * GN * 6);
+  const T = makeTextures(), tuv = new Float32Array(n1 * n1 * 2), pos = new Float32Array(n1 * n1 * 3), colr = new Float32Array(n1 * n1 * 3), idx = new Uint32Array(GN * GN * 6);
   for (let j = 0; j < n1; j++) for (let i = 0; i < n1; i++) {
     const k = j * n1 + i, x = -HALF + i * CS, z = -HALF + j * CS; pos[k * 3] = x; pos[k * 3 + 1] = hs[k]; pos[k * 3 + 2] = z;
-    const c = terrainColor(W, x, z, hs[k]); colr[k * 3] = c[0]; colr[k * 3 + 1] = c[1]; colr[k * 3 + 2] = c[2];
+    const c = terrainColor(W, x, z, hs[k]); colr[k * 3] = lin(c[0]); colr[k * 3 + 1] = lin(c[1]); colr[k * 3 + 2] = lin(c[2]); tuv[k * 2] = x / 5; tuv[k * 2 + 1] = z / 5;
   }
   let q = 0;
   for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) { const a = j * n1 + i, b = a + 1, c = a + n1, d = c + 1; idx[q++] = a; idx[q++] = c; idx[q++] = b; idx[q++] = b; idx[q++] = c; idx[q++] = d; }
-  const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); tg.setAttribute('color', new THREE.BufferAttribute(colr, 3)); tg.setIndex(new THREE.BufferAttribute(idx, 1)); tg.computeVertexNormals();
-  const terrain = new THREE.Mesh(tg, new THREE.MeshPhongMaterial({ vertexColors: true, flatShading: true, shininess: 0 })); terrain.matrixAutoUpdate = false; terrain.receiveShadow = true; scene.add(terrain);
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), new THREE.MeshPhongMaterial({ color: 0x2a86a0, specular: 0xbfe8ff, shininess: 90, transparent: true, opacity: .86 })); water.rotation.x = -Math.PI / 2; water.position.y = 0; scene.add(water);
+  const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); tg.setAttribute('color', new THREE.BufferAttribute(colr, 3)); tg.setAttribute('uv', new THREE.BufferAttribute(tuv, 2)); tg.setIndex(new THREE.BufferAttribute(idx, 1)); tg.computeVertexNormals();
+  // 재질은 화질별로 두 벌: [성능 우선, 고화질]
+  W.sw = [];
+  const dual = (mesh, lo, hi) => { W.sw.push([mesh, lo, hi]); mesh.material = lo; return mesh; };
+  const terrain = dual(new THREE.Mesh(tg), new THREE.MeshLambertMaterial({ vertexColors: true, map: T.ground }), new THREE.MeshStandardMaterial({ vertexColors: true, map: T.ground, roughness: 1, metalness: 0 })); terrain.matrixAutoUpdate = false; terrain.receiveShadow = true; scene.add(terrain);
+  T.water.repeat.set(500, 500); const water = dual(new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000)), new THREE.MeshLambertMaterial({ color: 0x2a86a0, transparent: true, opacity: .86 }), new THREE.MeshStandardMaterial({ color: 0x1c6f8c, roughness: .08, metalness: .1, normalMap: T.water, normalScale: new THREE.Vector2(.5, .5), transparent: true, opacity: .9 })); W.waterTex = T.water; water.rotation.x = -Math.PI / 2; water.position.y = 0; scene.add(water);
 
   // 건물
   const B = new Batch(), WALLS = [0xd9cbb0, 0xb9c4c9, 0xc9a48a, 0xa8b59a, 0xd6d0c4, 0xc7b7a0], ROOFS = [0x7a4b3a, 0x4d5a66, 0x6b6f5a, 0x8a3d3d];
@@ -299,7 +320,7 @@ function buildWorld(seed, scene) {
     }
     loot(cxs + 1.7, y + .12, czs + 3.6); loot(cxs - 1.7, y + .12, czs - 3.4);
   }
-  const bm = B.mesh(new THREE.MeshLambertMaterial({ vertexColors: true })); bm.castShadow = bm.receiveShadow = true; scene.add(bm);
+  const bm = dual(B.mesh(null), new THREE.MeshLambertMaterial({ vertexColors: true, map: T.wall }), new THREE.MeshStandardMaterial({ vertexColors: true, map: T.wall, roughness: .9, metalness: 0 })); bm.castShadow = bm.receiveShadow = true; scene.add(bm);
 
   // 나무와 바위
   const trees = [], rocks = []; const clear = (x, z, pad) => !W.sites.some(s => Math.hypot(s.x - x, s.z - z) < s.R + pad);
@@ -311,15 +332,15 @@ function buildWorld(seed, scene) {
   }
   for (let i = 0; i < 900 && rocks.length < 380; i++) { const x = (rnd() - .5) * 3000, z = (rnd() - .5) * 3000, h = hAt(W, x, z); if (h < 1 || !clear(x, z, 4)) continue; rocks.push([x, h, z, 1 + rnd() * 2.6, rnd() * 6]); }
   const dm = new THREE.Object3D(), cc = new THREE.Color();
-  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(.22, .34, 3, 5), new THREE.MeshLambertMaterial({ color: 0x6b4a2e }), trees.length);
-  const leaf = new THREE.InstancedMesh(new THREE.ConeGeometry(2.3, 5.2, 7), new THREE.MeshLambertMaterial({ color: 0xffffff }), trees.length);
-  const leaf2 = new THREE.InstancedMesh(new THREE.ConeGeometry(1.6, 4.2, 7), new THREE.MeshLambertMaterial({ color: 0xffffff }), trees.length);
+  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(.22, .34, 3, 5), new THREE.MeshLambertMaterial({ color: 0x8a6846, map: T.bark }), trees.length);
+  const leaf = new THREE.InstancedMesh(new THREE.ConeGeometry(2.3, 5.2, 7), new THREE.MeshLambertMaterial({ color: 0xffffff, map: T.leaf }), trees.length);
+  const leaf2 = new THREE.InstancedMesh(new THREE.ConeGeometry(1.6, 4.2, 7), new THREE.MeshLambertMaterial({ color: 0xffffff, map: T.leaf }), trees.length); W.leaf2 = leaf2;
   trees.forEach((t, i) => {
     dm.position.set(t[0], t[1] + 1.5 * t[3], t[2]); dm.scale.setScalar(t[3]); dm.rotation.set(0, t[4] * 6, 0); dm.updateMatrix(); trunk.setMatrixAt(i, dm.matrix);
-    dm.position.y = t[1] + 4.9 * t[3]; dm.updateMatrix(); leaf.setMatrixAt(i, dm.matrix); dm.position.y = t[1] + 7.6 * t[3]; dm.updateMatrix(); leaf2.setMatrixAt(i, dm.matrix); leaf2.setColorAt(i, cc.setRGB(.2 + t[4] * .12, .45 + t[4] * .16, .23 + t[4] * .06));
-    leaf.setColorAt(i, cc.setRGB(.16 + t[4] * .12, .38 + t[4] * .16, .2 + t[4] * .06)); addCol(W, t[0] - .3, t[1] - 1, t[2] - .3, t[0] + .3, t[1] + 4, t[2] + .3);
+    dm.position.y = t[1] + 4.9 * t[3]; dm.updateMatrix(); leaf.setMatrixAt(i, dm.matrix); dm.position.y = t[1] + 7.6 * t[3]; dm.updateMatrix(); leaf2.setMatrixAt(i, dm.matrix); leaf2.setColorAt(i, cc.setRGB(.26 + t[4] * .14, .56 + t[4] * .18, .28 + t[4] * .06).convertSRGBToLinear());
+    leaf.setColorAt(i, cc.setRGB(.22 + t[4] * .14, .48 + t[4] * .18, .25 + t[4] * .06).convertSRGBToLinear()); addCol(W, t[0] - .3, t[1] - 1, t[2] - .3, t[0] + .3, t[1] + 4, t[2] + .3);
   });
-  const rock = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0x8b8a86 }), rocks.length);
+  const rock = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0x9c9a94, map: T.wall }), rocks.length);
   rocks.forEach((r, i) => { dm.position.set(r[0], r[1] + r[3] * .25, r[2]); dm.scale.set(r[3], r[3] * .7, r[3]); dm.rotation.set(0, r[4], 0); dm.updateMatrix(); rock.setMatrixAt(i, dm.matrix); const e = r[3] * .7; addCol(W, r[0] - e, r[1] - 1, r[2] - e, r[0] + e, r[1] + r[3] * .75, r[2] + e); });
   for (const m of [trunk, leaf, leaf2, rock]) { m.frustumCulled = false; m.castShadow = true; scene.add(m); }
 

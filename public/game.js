@@ -3,7 +3,18 @@
 const $ = id => document.getElementById(id), V3 = THREE.Vector3, now = () => performance.now() / 1000;
 const T_PLANE = 8, BASE_FOV = 72, VEL = { pistol: 380, smg: 400, ar: 800, sg: 360, dmr: 850, sr: 900 };
 const S = { ping: {}, pingN: {}, myPing: null, admin: false, room: null, myPeer: null, hostPeer: null, name: '', joined: false, peers: [], hostSeen: -99, hostState: null, netReady: false };
-let sun = null, sky = null, slowT = 0;
+let sun = null, sky = null, slowT = 0, grass = null, grassAt = null;
+// 화질: 크롬북은 성능 우선으로 시작하고, 느리면 자동으로 낮춘다. O 키로 직접 바꾼다.
+const Q = { hi: !/CrOS/.test(navigator.userAgent), manual: false, pr: 1 };
+try { const s = localStorage.getItem('rf_q'); if (s) { Q.hi = s === 'hi'; Q.manual = true; } } catch (e) { }
+function applyQ() {
+  if (!scene || !W) return;
+  for (const [m, lo, hi] of W.sw) m.material = Q.hi ? hi : lo;
+  sun.castShadow = Q.hi; W.leaf2.visible = Q.hi; if (grass) grass.visible = Q.hi;
+  scene.fog.near = Q.hi ? 320 : 220; scene.fog.far = Q.hi ? 2000 : 1300; camera.far = Q.hi ? 4500 : 4200; camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Q.hi ? Math.min(devicePixelRatio || 1, 1.5) : Q.pr); resize();
+}
+function setQ(hi, manual) { Q.hi = hi; Q.pr = 1; slowT = 0; if (manual) { Q.manual = true; try { localStorage.setItem('rf_q', hi ? 'hi' : 'lo'); } catch (e) { } } applyQ(); toast(hi ? '고화질 (O 키로 변경)' : '성능 우선 화질 (O 키로 변경)'); }
 let renderer, scene, camera, W = null, M = null, me = null, bots = [], vehicles = [], lastFrame = 0, AC = null;
 const actors = new Map(), items = new Map(), keys = {}, fx = [];
 let locked = false, mouseL = false, invOpen = false, mapOpen = false, spec = { target: null, pos: new V3(0, 300, 0), yaw: 0, pitch: -.5 };
@@ -52,18 +63,46 @@ function addSky() {
   for (let i = 0; i < p.count; i++) { cc.copy(lo).lerp(hi, clamp(p.getY(i) / 2600, 0, 1) ** .7); c[i * 3] = cc.r; c[i * 3 + 1] = cc.g; c[i * 3 + 2] = cc.b; }
   sg.setAttribute('color', new THREE.BufferAttribute(c, 3));
   sky = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })); sky.frustumCulled = false;
+  { const pm = new THREE.PMREMGenerator(renderer), es = new THREE.Scene(); es.add(sky); scene.environment = pm.fromScene(es).texture; pm.dispose(); } // 하늘빛을 환경광으로
   const disc = new THREE.Mesh(new THREE.SphereGeometry(110, 12, 8), new THREE.MeshBasicMaterial({ color: 0xfff4cf, fog: false })); disc.position.copy(SUN_DIR).multiplyScalar(3700); sky.add(disc); scene.add(sky);
+  { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), gr = x.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,244,210,.9)'); gr.addColorStop(.25, 'rgba(255,236,190,.28)'); gr.addColorStop(1, 'rgba(255,230,180,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
+    const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, fog: false, depthWrite: false })); gl.scale.set(1800, 1800, 1); gl.position.copy(disc.position); sky.add(gl); } // 햇무리
   const n = 90, cl = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, transparent: true, opacity: .88 }), n), d = new THREE.Object3D();
   for (let i = 0; i < n; i += 3) { const x = (Math.random() - .5) * 6000, z = (Math.random() - .5) * 6000, y = 620 + Math.random() * 200; for (let k = 0; k < 3; k++) { d.position.set(x + (k - 1) * 90 + Math.random() * 40, y + Math.random() * 14, z + Math.random() * 60); d.scale.set(90 + Math.random() * 70, 16 + Math.random() * 12, 60 + Math.random() * 40); d.updateMatrix(); cl.setMatrixAt(i + k, d.matrix); } }
   cl.frustumCulled = false; scene.add(cl);
 }
+// 풀: 카메라 주변에만 깔고, 움직이면 다시 놓는다(고화질 전용).
+function initGrass() {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  for (let i = 0; i < 26; i++) { const bx = 4 + Math.random() * 56, h = 22 + Math.random() * 40, lean = (Math.random() - .5) * 16, v = 120 + Math.random() * 70; x.fillStyle = `rgb(${v * .7 | 0},${v | 0},${v * .42 | 0})`; x.beginPath(); x.moveTo(bx - 2.2, 64); x.lineTo(bx + 2.2, 64); x.lineTo(bx + lean, 64 - h); x.fill(); }
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
+  const g = new THREE.BufferGeometry(), P = [], U = [], N = [], I = [];
+  for (let k = 0; k < 2; k++) { const a = k * Math.PI / 2, cx = Math.cos(a) * .55, cz = Math.sin(a) * .55, b = k * 4; P.push(-cx, 0, -cz, cx, 0, cz, cx, .5, cz, -cx, .5, -cz); U.push(0, 0, 1, 0, 1, 1, 0, 1); N.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0); I.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setIndex(I);
+  grass = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ map: t, alphaTest: .45, side: THREE.DoubleSide }), 5200); grass.frustumCulled = false; grass.count = 0; grassAt = null; scene.add(grass);
+}
+const GD = new THREE.Object3D();
+function updateGrass() {
+  if (!Q.hi) return; const cp = camera.position;
+  if (grassAt && Math.hypot(cp.x - grassAt.x, cp.z - grassAt.z) < 4) return; grassAt = { x: cp.x, z: cp.z };
+  let n = 0; const CS2 = .9, R = 30, c0 = Math.floor(cp.x / CS2), c1 = Math.floor(cp.z / CS2), near = W.sites.filter(s => Math.hypot(s.x - cp.x, s.z - cp.z) < s.R + 60);
+  if (cp.y - hAt(W, cp.x, cp.z) < 60) for (let i = -34; i <= 34 && n < 5200; i++) for (let j = -34; j <= 34 && n < 5200; j++) {
+    const ci = c0 + i, cj = c1 + j, r1_ = hash2(ci, cj, 91), r2_ = hash2(ci, cj, 17); if (r1_ < .12) continue;
+    const x = (ci + r1_) * CS2, z = (cj + r2_) * CS2, d = Math.hypot(x - cp.x, z - cp.z); if (d > R) continue;
+    const h = hAt(W, x, z); if (h < 1.6 || h > 110 || near.some(s => Math.hypot(s.x - x, s.z - z) < s.R + 4)) continue;
+    const sc = (.7 + r2_ * .7) * clamp((R - d) / 9, 0, 1); GD.position.set(x, h - .03, z); GD.rotation.y = r1_ * 6.283; GD.scale.set(sc, sc, sc); GD.updateMatrix(); grass.setMatrixAt(n++, GD.matrix);
+  }
+  grass.count = n; grass.instanceMatrix.needsUpdate = true;
+}
+const RG = {};
 function makeHuman(col) {
   const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
   const mk = (x, y, z, m, px, py, pz, par) => { const o = new THREE.Mesh(geo(x, y, z), m); o.castShadow = true; o.position.set(px, py, pz); (par || body).add(o); return o; };
   const piv = (x, y) => { const p = new THREE.Group(); p.position.set(x, y, 0); body.add(p); return p; };
-  mk(.5, .62, .28, lam(col), 0, 1.1, 0); mk(.28, .28, .28, lam(0xe0b090), 0, 1.58, 0);
+  mk(.5, .62, .28, lam(col), 0, 1.1, 0); mk(.28, .28, .28, lam(0xe0b090), 0, 1.58, 0).geometry = RG.head || (RG.head = new THREE.SphereGeometry(.16, 12, 9));
   const lL = piv(-.13, .8), lR = piv(.13, .8), aL = piv(-.33, 1.38), aR = piv(.33, 1.38), pants = lam(0x3b4252);
-  mk(.2, .8, .22, pants, 0, -.4, 0, lL); mk(.2, .8, .22, pants, 0, -.4, 0, lR); mk(.13, .6, .15, lam(col), 0, -.3, 0, aL); mk(.13, .6, .15, lam(col), 0, -.3, 0, aR);
+  const leg = RG.leg || (RG.leg = new THREE.CylinderGeometry(.11, .09, .8, 8)), arm = RG.arm || (RG.arm = new THREE.CylinderGeometry(.075, .065, .6, 8));
+  mk(.2, .8, .22, pants, 0, -.4, 0, lL).geometry = leg; mk(.2, .8, .22, pants, 0, -.4, 0, lR).geometry = leg; mk(.13, .6, .15, lam(col), 0, -.3, 0, aL).geometry = arm; mk(.13, .6, .15, lam(col), 0, -.3, 0, aR).geometry = arm;
   const u = { body, lL, lR, aL, aR, ph: 0 };
   u.gun = mk(.07, .1, .7, lam(0x22252b), .2, 1.28, -.5); u.helm = mk(.34, .2, .34, lam(LVC[1]), 0, 1.7, 0); u.vest = mk(.56, .5, .34, lam(LVC[1]), 0, 1.12, 0); u.pack = mk(.4, .5, .2, lam(LVC[1]), 0, 1.15, .26);
   u.chute = mk(3.4, .3, 2.4, lam(0xff7a1a), 0, 3.8, 0); g.userData = u; return g;
@@ -79,12 +118,12 @@ function animHuman(a, dt, spd) {
 }
 function nameTag(text) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64; const x = c.getContext('2d'); x.font = 'bold 34px sans-serif'; x.textAlign = 'center'; x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(0, 8, 256, 48); x.fillStyle = '#fff'; x.fillText(text, 128, 44);
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false })); s.scale.set(2.4, .6, 1); s.position.y = 2.4; return s;
+  const tx = new THREE.CanvasTexture(c); tx.encoding = THREE.sRGBEncoding; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false })); s.scale.set(2.4, .6, 1); s.position.y = 2.4; return s;
 }
 const LBL = {};
 function itemLabel(def) {
   let m = LBL[def];
-  if (!m) { const c = document.createElement('canvas'); c.width = 256; c.height = 48; const x = c.getContext('2d'), d = ITEMS[def]; x.font = 'bold 25px sans-serif'; x.textAlign = 'center'; x.fillStyle = 'rgba(0,0,0,.62)'; x.fillRect(0, 0, 256, 48); x.fillStyle = d.cat === 'weapon' ? '#ffc23a' : d.cat === 'ammo' ? '#ffe9a0' : '#fff'; x.fillText((d.cat === 'weapon' ? '[총] ' : '') + d.name, 128, 33, 246); m = LBL[def] = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false }); }
+  if (!m) { const c = document.createElement('canvas'); c.width = 256; c.height = 48; const x = c.getContext('2d'), d = ITEMS[def]; x.font = 'bold 25px sans-serif'; x.textAlign = 'center'; x.fillStyle = 'rgba(0,0,0,.62)'; x.fillRect(0, 0, 256, 48); x.fillStyle = d.cat === 'weapon' ? '#ffc23a' : d.cat === 'ammo' ? '#ffe9a0' : '#fff'; x.fillText((d.cat === 'weapon' ? '[총] ' : '') + d.name, 128, 33, 246); m = LBL[def] = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false }); m.map.encoding = THREE.sRGBEncoding; }
   const s = new THREE.Sprite(m); s.scale.set(1.5, .28, 1); s.position.y = .6; return s;
 }
 // 종류마다 모양이 다르다: 총은 총 모양, 탄약은 탄통, 회복은 십자 상자, 음료는 캔, 조끼/헬멧/배낭은 그 모양
@@ -129,11 +168,11 @@ function startMatch(o) {
   clearMatch();
   M = { ts: o.ts || 1, tm: o.tm || [], teams: {}, team: null, smokes: [], mySmokes: [], id: o.id, seed: o.seed, nb: o.nb, df: o.df || 1, solo: !!o.solo, t0: now() - o.t, t: o.t, over: false, host: !!o.solo || S.admin, spect: S.admin && !o.solo, hitSeq: 0, myHits: [], hostHits: [], lastSeq: {}, picked: [], gone: new Set(), kills: 0, total: 0, lseq: 0, botsSynced: false, drops: [false, false], zone: null, mark: null };
   for (const e of M.tm) if (Array.isArray(e)) M.teams[e[0]] = e[1];
-  scene = new THREE.Scene(); scene.background = new THREE.Color(0xc6dcea); scene.fog = new THREE.Fog(0xc6dcea, 320, 2000);
-  scene.add(new THREE.HemisphereLight(0xcfe4ff, 0x7a7566, .82)); sun = new THREE.DirectionalLight(0xffedc9, .95); scene.add(sun, sun.target);
-  sun.castShadow = true; slowT = 0; const sc = sun.shadow.camera; sc.left = sc.bottom = -110; sc.right = sc.top = 110; sc.near = 1; sc.far = 700; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0004; sun.shadow.normalBias = .4;
-  addSky();
-  W = buildWorld(o.seed, scene);
+  scene = new THREE.Scene(); scene.background = new THREE.Color(0xc6dcea); scene.fog = new THREE.Fog(0xcfe0ea, 320, 2000);
+  scene.add(new THREE.HemisphereLight(0xd6e8ff, 0x8a8068, 1.0)); sun = new THREE.DirectionalLight(0xfff0d0, 2.4); scene.add(sun, sun.target);
+  sun.castShadow = true; slowT = 0; const sc = sun.shadow.camera; sc.left = sc.bottom = -110; sc.right = sc.top = 110; sc.near = 1; sc.far = 700; sc.updateProjectionMatrix(); sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0004; sun.shadow.normalBias = .4;
+  addSky(); initGrass();
+  W = buildWorld(o.seed, scene); applyQ();
   for (const it of W.items) addItem(it.id, it.def, it.n, it.x, it.y, it.z);
   // 폭풍 벽, 수송기, 차량
   M.wall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 700, 96, 1, true), new THREE.MeshBasicMaterial({ color: 0xb45cff, transparent: true, opacity: .3, side: THREE.DoubleSide, depthWrite: false })); scene.add(M.wall);
@@ -661,7 +700,9 @@ function frame() {
   drawHud(dt, ac); if (frame.n % 3 === 0) drawMini(); if (mapOpen && frame.n % 6 === 0) drawBig(); if (M.spect && frame.n % 20 === 0) drawAdmin(ac);
   // 그림자는 카메라 주변만 그린다. 느린 기기에서는 자동으로 끈다.
   sky.position.copy(camera.position); sun.target.position.copy(camera.position); sun.position.copy(camera.position).addScaledVector(SUN_DIR, 300);
-  slowT = dt > .04 ? slowT + dt : Math.max(0, slowT - dt); if (slowT > 4 && sun.castShadow) sun.castShadow = false;
+  slowT = dt > .04 ? slowT + dt : Math.max(0, slowT - dt);
+  if (slowT > 4) { if (Q.hi && !Q.manual) setQ(false); else if (!Q.hi && Q.pr > .7) { Q.pr = .7; slowT = 0; applyQ(); } }
+  updateGrass(); if (Q.hi) W.waterTex.offset.set(M.t * .004, M.t * .0025);
   pushPresence(); renderer.render(scene, camera);
 }
 
@@ -756,6 +797,7 @@ function initInput() {
     if (e.target.tagName === 'INPUT') return; keys[e.code] = true; if (!M) return;
     if (e.code === 'Tab') { e.preventDefault(); toggleInv(!invOpen); return; }
     if (e.code === 'KeyM') { toggleMap(!mapOpen); return; }
+    if (e.code === 'KeyO' && !e.repeat) { setQ(!Q.hi, true); return; }
     if (e.code === 'KeyP' && !e.repeat) { if (document.fullscreenElement) document.exitFullscreen(); else { const q = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); if (q && q.catch) q.catch(() => toast('전체 화면을 켤 수 없습니다')); lock(); } return; }
     if (!locked && !invOpen && !mapOpen && !e.repeat && /^Key[WASD]$/.test(e.code)) lock();
     if (e.repeat) return;
@@ -778,9 +820,9 @@ function initInput() {
 }
 function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 function init() {
-  renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true, powerPreference: 'high-performance' }); renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true, powerPreference: 'high-performance' }); renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .95;
   camera = new THREE.PerspectiveCamera(BASE_FOV, 1, .25, 4500); resize(); initInput(); initLobby(); renderLobby(); initNet(); requestAnimationFrame(frame);
 }
 window.addEventListener('error', e => { const el = $('err'); if (el) { el.hidden = false; el.textContent = '오류: ' + e.message; } });
-window.__G = { S, get M() { return M; }, get me() { return me; }, get bots() { return bots; }, actors, items, get W() { return W; }, spec, keys };
+window.__G = { S, Q, setQ, get M() { return M; }, get me() { return me; }, get bots() { return bots; }, actors, items, get W() { return W; }, spec, keys };
 init();
