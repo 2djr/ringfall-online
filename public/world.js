@@ -204,13 +204,21 @@ function buildWorld(seed, scene) {
     if (h < 4 || h > 70 || W.towns.some(t => Math.hypot(t.x - x, t.z - z) < 400)) continue;
     W.towns.push({ x, z, h, R: 55 + rnd() * 55, name: TOWN_NAMES[W.towns.length] });
   }
+  // 특수 시설 자리(학교, 병원 등)
+  const MARKS = [['school', '학교'], ['hospital', '병원'], ['church', '교회'], ['factory', '공장'], ['base', '군사 기지'], ['castle', '옛 성'], ['radio', '송신탑'], ['farm', '농장'], ['stadium', '경기장'], ['plant', '발전소']];
+  W.marks = []; tries = 0;
+  while (W.marks.length < MARKS.length && tries++ < 8000) {
+    const x = (rnd() - .5) * 2600, z = (rnd() - .5) * 2600, h = hAt(W, x, z);
+    if (h < 4 || h > 70 || W.towns.some(t => Math.hypot(t.x - x, t.z - z) < t.R + 120) || W.marks.some(t => Math.hypot(t.x - x, t.z - z) < 230)) continue;
+    W.marks.push({ x, z, h, R: 44, type: MARKS[W.marks.length][0], name: MARKS[W.marks.length][1] });
+  }
   const huts = []; tries = 0;
   while (huts.length < 55 && tries++ < 6000) {
     const x = (rnd() - .5) * 2900, z = (rnd() - .5) * 2900, h = hAt(W, x, z);
-    if (h < 3 || h > 95 || W.towns.some(t => Math.hypot(t.x - x, t.z - z) < t.R + 90) || huts.some(t => Math.hypot(t.x - x, t.z - z) < 70)) continue;
+    if (h < 3 || h > 95 || W.towns.some(t => Math.hypot(t.x - x, t.z - z) < t.R + 90) || W.marks.some(t => Math.hypot(t.x - x, t.z - z) < 110) || huts.some(t => Math.hypot(t.x - x, t.z - z) < 70)) continue;
     huts.push({ x, z, h, R: 13, hut: 1 });
   }
-  W.sites = W.towns.concat(huts);
+  W.sites = W.towns.concat(huts, W.marks);
   for (const s of W.sites) {
     const R = s.R + 60, i0 = Math.max(0, Math.floor((s.x - R + HALF) / CS)), i1 = Math.min(GN, Math.ceil((s.x + R + HALF) / CS)), j0 = Math.max(0, Math.floor((s.z - R + HALF) / CS)), j1 = Math.min(GN, Math.ceil((s.z + R + HALF) / CS));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
@@ -248,6 +256,19 @@ function buildWorld(seed, scene) {
     if (rnd() < .6) W.vehSpots.push([t.x - Math.cos(va) * (t.R + 8), t.z - Math.sin(va) * (t.R + 8)]);
   }
   for (const s of huts) { blds.push({ x: s.x, z: s.z, w: 6 + Math.floor(rnd() * 3), d: 6 + Math.floor(rnd() * 2), h: 3.2, base: s.h }); if (rnd() < .15) W.vehSpots.push([s.x + 9, s.z + 6]); }
+  for (const m of W.marks) {
+    const P = (dx, dz, o) => blds.push(Object.assign({ x: m.x + dx, z: m.z + dz, base: m.h, h: 3.2, nf: 1, town: m }, o));
+    if (m.type === 'school') P(0, -10, { w: 28, d: 11, nf: 2, col: 0xd8c9a3, roof: 0x7a4b3a });
+    else if (m.type === 'hospital') P(0, -4, { w: 20, d: 14, nf: 3, col: 0xe9e9e4, roof: 0x9aa3a8 });
+    else if (m.type === 'church') P(0, 2, { w: 9, d: 16, h: 6, col: 0xe6dfd0, roof: 0x4d5a66 });
+    else if (m.type === 'factory') P(-4, 0, { w: 24, d: 16, h: 6.2, ware: 1 });
+    else if (m.type === 'base') { P(-14, -14, { w: 16, d: 7, col: 0x6f7868, roof: 0x4a5244 }); P(12, -16, { w: 7, d: 6, h: 2.7, col: 0x7a7d76, roof: 0x5c5f58, flat: 1 }); P(16, 10, { w: 7, d: 6, h: 2.7, col: 0x7a7d76, roof: 0x5c5f58, flat: 1 }); }
+    else if (m.type === 'castle') P(0, 2, { w: 11, d: 10, nf: 2, col: 0x8d8a80, roof: 0x6f6c64, flat: 1 });
+    else if (m.type === 'radio') P(9, 4, { w: 6, d: 6, col: 0xb9c4c9, roof: 0x4d5a66, flat: 1 });
+    else if (m.type === 'farm') { P(-8, -6, { w: 10, d: 14, h: 4.6, col: 0x9c3b2e, roof: 0x3d3a38 }); P(14, -10, { w: 8, d: 7, col: 0xd6d0c4, roof: 0x7a4b3a }); }
+    else if (m.type === 'plant') P(0, 16, { w: 22, d: 14, h: 6.2, ware: 1 });
+    W.vehSpots.push([m.x + 30, m.z + 34]);
+  }
   const addItem = (def, n, x, y, z) => W.items.push({ id: W.items.length, def, n, x, y, z });
   const loot = (x, y, z) => { const [d, n] = rollLoot(rnd); addItem(d, n, x, y, z); if (ITEMS[d].cat === 'weapon') { const a = IDX[ITEMS[d].ammo]; addItem(a, a === IDX.a12 ? 10 : 30, x + .7, y, z + .3); if (rnd() < .5) addItem(a, a === IDX.a12 ? 10 : 30, x - .5, y, z + .6); } };
   const wall = (alongX, cx, cz, L, y, h, ops, col, bot = -1) => {
@@ -263,12 +284,12 @@ function buildWorld(seed, scene) {
   const rail = (x0, z0, x1, z1, yb) => { B.box((x0 + x1) / 2, yb + .45, (z0 + z1) / 2, x1 - x0, .9, z1 - z0, 0x5f5a52); addCol(W, x0, yb, z0, x1, yb + .9, z1); };
   // +x 방향으로 오르는 계단(폭 1.5, 길이 6). 한 단이 0.44보다 낮아야 걸어 오를 수 있다.
   const stairs = (x0, z0, yb, rise, col) => { const n = Math.ceil(rise / .36), sh = rise / n, run = 6 / n; for (let k = 0; k < n; k++) { const xa = x0 + k * run, ht = (k + 1) * sh; B.box(xa + run / 2, yb + ht / 2, z0 + .75, run, ht, 1.5, col); addCol(W, xa, yb - .5, z0, xa + run, yb + ht, z0 + 1.5); } };
-  const wins = L => L >= 9 ? [{ c: -L / 4, w: 1.6, y0: 1, y1: 2.2 }, { c: L / 4, w: 1.6, y0: 1, y1: 2.2 }] : [{ c: 0, w: 1.8, y0: 1, y1: 2.2 }];
+  const wins = L => { const n = Math.max(1, Math.floor(L / 4.5)), o = []; for (let i = 0; i < n; i++) o.push({ c: -L / 2 + L * (i + .5) / n, w: 1.6, y0: 1, y1: 2.2 }); return o; };
   for (const b of blds) {
-    const { x, z, w, d, base: y } = b, nf = b.nf || 1, H = 3.2, FH = H + .24, h = nf > 1 ? H : b.h, col = b.ware ? 0x8e989c : WALLS[Math.floor(rnd() * WALLS.length)], roof = b.ware ? 0x56626b : ROOFS[Math.floor(rnd() * ROOFS.length)], door = nf > 1 || b.ware ? 1 + Math.floor(rnd() * 3) : Math.floor(rnd() * 4);
+    const { x, z, w, d, base: y } = b, nf = b.nf || 1, H = 3.2, FH = H + .24, h = nf > 1 ? H : b.h, col = b.col || (b.ware ? 0x8e989c : WALLS[Math.floor(rnd() * WALLS.length)]), roof = b.roof || (b.ware ? 0x56626b : ROOFS[Math.floor(rnd() * ROOFS.length)]), door = nf > 1 || b.ware ? 1 + Math.floor(rnd() * 3) : Math.floor(rnd() * 4);
     const top = nf > 1 ? y + nf * FH - .24 : y + h, fl = 0x8f8371, zi = z - d / 2 + .3, xs = x - w / 2 + 1.3, xe = xs + 6, n = 3 + Math.floor(w * d / 45);
     B.box(x, y + .03, z, w + .5, .1, d + .5, 0x8a8378);
-    if (nf === 3 || b.ware) { slab(x - w / 2 - .3, z - d / 2 - .3, x + w / 2 + .3, z + d / 2 + .3, top, roof); for (const s of [-1, 1]) { rail(x - w / 2 - .3, z + s * (d / 2 + .15) - .15, x + w / 2 + .3, z + s * (d / 2 + .15) + .15, top + .24); rail(x + s * (w / 2 + .15) - .15, z - d / 2, x + s * (w / 2 + .15) + .15, z + d / 2, top + .24); } } // 평지붕과 난간
+    if (nf === 3 || b.ware || b.flat) { slab(x - w / 2 - .3, z - d / 2 - .3, x + w / 2 + .3, z + d / 2 + .3, top, roof); for (const s of [-1, 1]) { rail(x - w / 2 - .3, z + s * (d / 2 + .15) - .15, x + w / 2 + .3, z + s * (d / 2 + .15) + .15, top + .24); rail(x + s * (w / 2 + .15) - .15, z - d / 2, x + s * (w / 2 + .15) + .15, z + d / 2, top + .24); } } // 평지붕과 난간
     else for (let k = 0; k < 3; k++) { const rw = (w + .8) * (1 - k * .34), ry = top + k * .3; B.box(x, ry + .15, z, rw, .3, d + .8, k % 2 ? roof - 0x101010 : roof); addCol(W, x - rw / 2, ry, z - d / 2 - .4, x + rw / 2, ry + .3, z + d / 2 + .4); } // 계단식 박공지붕
     const sidePos = s => [s < 2, s < 2 ? x : (s === 2 ? x - w / 2 + .15 : x + w / 2 - .15), s < 2 ? (s === 0 ? z - d / 2 + .15 : z + d / 2 - .15) : z, s < 2 ? w : d];
     if (b.ware) {
@@ -299,15 +320,79 @@ function buildWorld(seed, scene) {
     if (rnd() < .6) { const cx = x + (rnd() < .5 ? -1 : 1) * (w / 2 + 1.6), cz = z + (rnd() - .5) * d; B.box(cx, y + .5, cz, 1.2, 1.4, 1.2, 0x9a7b4f); addCol(W, cx - .6, y - .2, cz - .6, cx + .6, y + 1.2, cz + .6); }
     if (b.town && rnd() < .35) loot(x + (rnd() < .5 ? -1 : 1) * (w / 2 + 2.5), y + .1, z + (rnd() - .5) * d);
   }
-  // 마을마다 망루와 컨테이너 야적장
-  const CONT = [0xb5523b, 0x3f6f8f, 0x4f7a52, 0xc79a3a];
-  for (const t of W.towns) {
-    const a = t.va + 1.6, tx = t.x + Math.cos(a) * (t.R + 5), tz = t.z + Math.sin(a) * (t.R + 5), y = t.h, py = y + 3.44;
+  const solid = (cx, y0, cz, sx, sy, sz, col) => { B.box(cx, y0 + sy / 2, cz, sx, sy, sz, col); addCol(W, cx - sx / 2, y0, cz - sz / 2, cx + sx / 2, y0 + sy, cz + sz / 2); };
+  const tower = (tx, tz, y) => {
+    const py = y + 3.44;
     stairs(tx - 8.5, tz - 2.5, y, 3.44, 0x6f5a41); slab(tx - 2.5, tz - 2.5, tx + 2.5, tz + 2.5, py - .24, 0x7b6547);
     for (const [ox, oz] of [[-2.3, -2.3], [2.3, -2.3], [-2.3, 2.3], [2.3, 2.3]]) { B.box(tx + ox, y + 2.9, tz + oz, .4, 7.4, .4, 0x5b4a36); addCol(W, tx + ox - .2, y - 1, tz + oz - .2, tx + ox + .2, py - .24, tz + oz + .2); }
     rail(tx + 2.35, tz - 2.5, tx + 2.5, tz + 2.5, py); rail(tx - 2.5, tz + 2.35, tx + 2.5, tz + 2.5, py); rail(tx - 2.5, tz - 2.5, tx + 2.5, tz - 2.35, py); rail(tx - 2.5, tz - 1, tx - 2.35, tz + 2.5, py);
     slab(tx - 2.9, tz - 2.9, tx + 2.9, tz + 2.9, py + 2.9, 0x4d5a66);
     loot(tx + .8, py + .12, tz + .6); loot(tx - .6, py + .12, tz + 1.2);
+  };
+  // 특수 시설의 부속 구조물
+  for (const m of W.marks) {
+    const X = m.x, Z = m.z, y = m.h, T = m.type, STONE = 0x8d8a80, CONC = 0x9aa0a6;
+    const lootN = (n, r, yy) => { for (let i = 0; i < n; i++) loot(X + (rnd() - .5) * r, (yy || y) + .12, Z + (rnd() - .5) * r); };
+    if (T === 'school') { // 운동장, 국기 게양대, 농구대
+      solid(X - 12, y - 1, Z + 2, .2, 9, .2, 0xd9d9d9); B.box(X - 11.4, y + 7.4, Z + 2, 1.2, .7, .05, 0xc0453a);
+      for (const s of [-1, 1]) { rail(X + s * 16 - .1, Z + 4, X + s * 16 + .1, Z + 30, y); solid(X + s * 9, y - 1, Z + 17, .25, 4.2, .25, 0x555a60); B.box(X + s * 8.4, y + 3, Z + 17, .1, 1, 1.6, 0xf0f0f0); }
+      rail(X - 16, Z + 29.9, X - 3, Z + 30.1, y); rail(X + 3, Z + 29.9, X + 16, Z + 30.1, y); B.box(X, y + .04, Z + 17, 17, .06, 11, 0xb86a4a); lootN(4, 14);
+    } else if (T === 'hospital') { // 옥상 적십자, 헬기장
+      const top = y + 3 * 3.44 + .1; B.box(X, top + .4, Z - 4, 5, .3, 1.4, 0xd43b3b); B.box(X, top + .4, Z - 4, 1.4, .3, 5, 0xd43b3b);
+      B.box(X, y + .04, Z + 20, 12, .06, 12, 0x4a4f55); B.box(X - 1.6, y + .08, Z + 20, .6, .04, 5, 0xf0f0f0); B.box(X + 1.6, y + .08, Z + 20, .6, .04, 5, 0xf0f0f0); B.box(X, y + .08, Z + 20, 3, .04, .6, 0xf0f0f0);
+      solid(X + 13, y - 1, Z + 6, 2.2, 3.2, 5, 0xf2f2ee); B.box(X + 13, y + 1.3, Z + 6, 2.26, .5, 5.06, 0xd43b3b); lootN(5, 20);
+    } else if (T === 'church') { // 종탑과 첨탑, 묘지
+      solid(X, y - 1, Z - 8.2, 4.6, 15, 4.6, 0xe6dfd0); for (let k = 0; k < 4; k++) B.box(X, y + 14.6 + k * 1.3, Z - 8.2, 4.2 - k, 1.3, 4.2 - k, 0x4d5a66);
+      B.box(X, y + 21, Z - 8.2, .25, 2.4, .25, 0xd9c27a); B.box(X, y + 21.4, Z - 8.2, 1.3, .25, .25, 0xd9c27a);
+      for (let i = 0; i < 10; i++) solid(X + 10 + (i % 5) * 2.6, y - 1, Z - 4 + Math.floor(i / 5) * 4, .7, 1.9 + rnd() * .4, .25, STONE); lootN(3, 16);
+    } else if (T === 'factory') { // 굴뚝과 저장 탱크
+      for (const dz of [-5, 3]) { solid(X + 14, y - 1, Z + dz, 2, 23, 2, 0x8a5a48); B.box(X + 14, y + 22.3, Z + dz, 2.4, .8, 2.4, 0x3a3a3a); }
+      for (const dx of [-14, -8]) { solid(X + dx, y - 1, Z + 15, 4.4, 6, 4.4, 0xb9bcc0); B.box(X + dx, y + 5.2, Z + 15, 3.4, .5, 3.4, 0x8f9499); }
+      for (let i = 0; i < 3; i++) solid(X + 4 + i * 3.4, y - 1, Z + 16, 2.5, 3.6, 6.1, [0xb5523b, 0x3f6f8f, 0x4f7a52][i]); lootN(4, 26);
+    } else if (T === 'base') { // 담장, 망루, 모래주머니
+      const R = 36, WL = 0x7a7d76;
+      solid(X, y - 1, Z - R, 2 * R, 3.4, .5, WL); solid(X + R, y - 1, Z, .5, 3.4, 2 * R, WL); solid(X - R, y - 1, Z - 8, .5, 3.4, 2 * R - 16, WL);
+      solid(X - 21, y - 1, Z + R, 2 * R - 42, 3.4, .5, WL); solid(X + 21, y - 1, Z + R, 2 * R - 42, 3.4, .5, WL);
+      tower(X + 29, Z - 29, y); tower(X - 22, Z + 29, y);
+      for (let i = 0; i < 6; i++) { const bx = X - 8 + (i % 3) * 7, bz = Z + 22 - Math.floor(i / 3) * 14; solid(bx, y - 1, bz, 3.2, 2, .8, 0xb5a67c); }
+      for (let i = 0; i < 4; i++) solid(X - 4 + i * 2.2, y - 1, Z - 2, 1.6, 2.3, 1.6, 0x55603f); lootN(8, 40);
+    } else if (T === 'castle') { // 성벽(위로 걸어 다닐 수 있음), 모서리 탑, 무너진 구간
+      const R = 22, TH = 2.4, HT = 3.44;
+      const seg = (cx, cz, sx, sz) => solid(cx, y - 1, cz, sx, HT + 1, sz, STONE);
+      seg(X, Z - R, 2 * R, TH); seg(X + R, Z, TH, 2 * R); seg(X - R, Z - 9, TH, 2 * R - 18); seg(X - 13.5, Z + R, 2 * R - 27, TH); seg(X + 13.5, Z + R, 2 * R - 27, TH);
+      for (let i = -10; i <= 10; i++) { solid(X + i * 2.1, y + HT, Z - R - .9, 1, .9, .6, STONE); solid(X + R + .9, y + HT, Z + i * 2.1, .6, .9, 1, STONE); }
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { solid(X + sx * R, y - 1, Z + sz * R, 6, 9, 6, 0x827f76); B.box(X + sx * R, y + 8.4, Z + sz * R, 6.8, .8, 6.8, 0x6f6c64); }
+      stairs(X - 14, Z - R + TH / 2, y, HT, 0x7d7a72); solid(X - 7, y - 1, Z - R + TH / 2 + .75, 2, HT + 1, 1.5, 0x7d7a72);
+      for (let i = 0; i < 7; i++) solid(X - R + (rnd() - .5) * 5, y - 1, Z + 13 + rnd() * 8, 1 + rnd() * 1.5, 1.4 + rnd(), 1 + rnd() * 1.5, STONE); // 무너진 돌무더기
+      loot(X + 5, y + HT + .12, Z - R); loot(X + R, y + HT + .12, Z - 6); loot(X + R, y + HT + .12, Z + 8); lootN(4, 26);
+    } else if (T === 'radio') { // 철탑
+      solid(X, y - 1, Z, .9, 52, .9, 0xc0453a); for (let k = 0; k < 6; k++) { const hh = 6 + k * 8, s = 7 - k; B.box(X, y + hh, Z, s, .25, .25, k % 2 ? 0xf0f0f0 : 0xc0453a); B.box(X, y + hh, Z, .25, .25, s, k % 2 ? 0xf0f0f0 : 0xc0453a); }
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) solid(X + sx * 3.2, y - 1, Z + sz * 3.2, .5, 9, .5, 0x8f9499);
+      B.box(X + 1.6, y + 44, Z, 2.4, 2.4, .4, 0xe6e6e6); for (const s of [-1, 1]) { rail(X - 14, Z + s * 14 - .1, X + 14, Z + s * 14 + .1, y); rail(X + s * 14 - .1, Z - 14, X + s * 14 + .1, Z + (s > 0 ? 14 : 8), y); } lootN(4, 18);
+    } else if (T === 'farm') { // 사일로, 건초, 울타리
+      solid(X - 17, y - 1, Z - 4, 3.6, 12, 3.6, 0xb9bcc0); B.box(X - 17, y + 11.4, Z - 4, 2.6, .9, 2.6, 0x8f9499);
+      for (let i = 0; i < 8; i++) solid(X + 2 + (i % 4) * 1.6, y - 1 + (i > 5 ? 1.1 : 0), Z + 14 + Math.floor(i / 4 % 2) * 1.3, 1.5, 2.1, 1.2, 0xd9b84a);
+      for (const s of [-1, 1]) { rail(X - 20, Z + 22 + s * 9 - .08, X + 20, Z + 22 + s * 9 + .08, y); rail(X + s * 20 - .08, Z + (s > 0 ? 13 : 17), X + s * 20 + .08, Z + 31, y); }
+      solid(X + 16, y - 1, Z + 4, 2.2, 2.6, 4.2, 0x3f7a3a); B.box(X + 16, y + 2.1, Z + 3, 1.8, 1.2, 1.8, 0x2f5c2c); lootN(4, 26); // 트랙터
+    } else if (T === 'stadium') { // 잔디 구장, 계단식 관중석(올라갈 수 있음), 골대
+      for (let i = 0; i < 6; i++) B.box(X - 20.8 + i * 8.33, y + .04, Z, 8.33, .06, 30, i % 2 ? 0x4f9a48 : 0x5aaa52);
+      for (const s of [-1, 1]) {
+        for (let k = 0; k < 8; k++) solid(X, y - 1, Z + s * (17.5 + k * 1.1), 50, 1 + (k + 1) * .4, 1.1, k % 2 ? 0x9aa0a6 : 0x8a9096);
+        solid(X, y - 1, Z + s * 26.6, 50, 6.2, .5, 0x6f757b);
+        for (const pz of [-3.6, 3.6]) solid(X + s * 24.5, y - 1, Z + pz, .2, 3.6, .2, 0xf0f0f0); B.box(X + s * 24.5, y + 2.5, Z, .2, .2, 7.4, 0xf0f0f0);
+        loot(X + s * 10, y + 3.32, Z + s * 25.2); loot(X - s * 14, y + 1.72, Z + s * 20.8);
+      }
+      solid(X - 28, y - 1, Z, 1, 9, 9, 0x2b2f36); B.box(X - 27.45, y + 6, Z, .1, 3, 7.6, 0x1c5a3a); lootN(5, 24);
+    } else if (T === 'plant') { // 냉각탑, 송전탑
+      for (const dx of [-12, 10]) { [[11, 0xcfd0cc], [9.4, 0xc4c5c1], [8.6, 0xcfd0cc], [9.6, 0xc4c5c1]].forEach(([s, c], k) => solid(X + dx, y - 1 + (k ? 1 : 0) + k * 5, Z - 12, s, k ? 5 : 6, s, c)); }
+      for (const dx of [-24, 24]) { solid(X + dx, y - 1, Z + 26, .6, 17, .6, 0x8f9499); B.box(X + dx, y + 13, Z + 26, 6, .25, .25, 0x8f9499); B.box(X + dx, y + 15.6, Z + 26, 4, .25, .25, 0x8f9499); }
+      for (const dy of [13, 15.6]) B.box(X, y + dy - .5, Z + 26, 48, .06, .06, 0x333333); lootN(4, 26);
+    }
+  }
+  // 마을마다 망루와 컨테이너 야적장
+  const CONT = [0xb5523b, 0x3f6f8f, 0x4f7a52, 0xc79a3a];
+  for (const t of W.towns) {
+    const a = t.va + 1.6, y = t.h; tower(t.x + Math.cos(a) * (t.R + 5), t.z + Math.sin(a) * (t.R + 5), y);
     { const [gx, gz] = t.gas; slab(gx - 5, gz - 3.5, gx + 5, gz + 3.5, y + 4.4, 0xd8d2c4); B.box(gx, y + 4.52, gz, 10.3, .5, 7.3, 0xc0453a);
       for (const [ox, oz] of [[-4.4, -2.9], [4.4, -2.9], [-4.4, 2.9], [4.4, 2.9]]) { B.box(gx + ox, y + 1.7, gz + oz, .35, 5.4, .35, 0xe6e1d6); addCol(W, gx + ox - .18, y - 1, gz + oz - .18, gx + ox + .18, y + 4.4, gz + oz + .18); }
       for (const ox of [-2, 2]) { B.box(gx + ox, y + .1, gz, 1.6, .2, 3.4, 0x9a968c); B.box(gx + ox, y + .95, gz, .7, 1.5, .5, 0xc0453a); addCol(W, gx + ox - .35, y - .5, gz - .25, gx + ox + .35, y + 1.7, gz + .25); }
@@ -365,6 +450,7 @@ function buildWorld(seed, scene) {
     const k = (j * 512 + i) * 4; img.data[k] = clamp(c[0], 0, 1) * 255; img.data[k + 1] = clamp(c[1], 0, 1) * 255; img.data[k + 2] = clamp(c[2], 0, 1) * 255; img.data[k + 3] = 255;
   }
   mx.putImageData(img, 0, 0); mx.fillStyle = '#3a3630';
+  mx.fillStyle = '#5a4a3a'; for (const m of W.marks) { mx.beginPath(); mx.arc((m.x + HALF) / MAP * 512, (m.z + HALF) / MAP * 512, 3.2, 0, 6.283); mx.fill(); } mx.fillStyle = '#3a3630';
   for (const b of blds) mx.fillRect((b.x - b.w / 2 + HALF) / MAP * 512, (b.z - b.d / 2 + HALF) / MAP * 512, Math.max(1.5, b.w / MAP * 512), Math.max(1.5, b.d / MAP * 512));
   W.map = mc; W.blds = blds;
   return W;

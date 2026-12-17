@@ -736,7 +736,7 @@ function mapDraw(x, cx, cz, span, size, big) {
   W.drops.forEach((d, i) => { if (M.drops[i]) { x.fillStyle = '#ff4040'; x.fillRect(tx(d.x) - 4, tz(d.z) - 4, 8, 8); } });
   if (M.bz) { x.fillStyle = 'rgba(229,72,77,.3)'; x.strokeStyle = '#e5484d'; x.lineWidth = 2; x.beginPath(); x.arc(tx(M.bz.x), tz(M.bz.z), BZ_R * sc, 0, 7); x.fill(); x.stroke(); }
   if (M.mark) { x.fillStyle = '#ffd23a'; x.beginPath(); x.arc(tx(M.mark[0]), tz(M.mark[1]), 5, 0, 7); x.fill(); }
-  if (big) { x.font = '600 13px sans-serif'; x.textAlign = 'center'; x.lineWidth = 3; for (const t of W.towns) { x.strokeStyle = 'rgba(0,0,0,.7)'; x.strokeText(t.name, tx(t.x), tz(t.z) - 8); x.fillStyle = '#fff'; x.fillText(t.name, tx(t.x), tz(t.z) - 8); } }
+  if (big) { x.font = '600 13px sans-serif'; x.textAlign = 'center'; x.lineWidth = 3; for (const t of W.towns.concat(W.marks)) { x.strokeStyle = 'rgba(0,0,0,.7)'; x.strokeText(t.name, tx(t.x), tz(t.z) - 8); x.fillStyle = '#fff'; x.fillText(t.name, tx(t.x), tz(t.z) - 8); } }
   if (M.spect) { x.font = '12px sans-serif'; x.textAlign = 'left'; for (const a of actors.values()) if (a.alive) { x.fillStyle = a.id === spec.target ? '#ffd23a' : '#ff6b4a'; x.beginPath(); x.arc(tx(a.pos.x), tz(a.pos.z), 4, 0, 7); x.fill(); if (big) { x.fillStyle = '#fff'; x.fillText(a.name, tx(a.pos.x) + 6, tz(a.pos.z) + 4); } } x.fillStyle = '#b9c0c7'; for (const b of bots) if (b.alive) x.fillRect(tx(b.pos.x) - 2, tz(b.pos.z) - 2, 4, 4); }
   if (!M.spect && M.ts > 1) { x.fillStyle = '#4ade80'; for (const a of actors.values()) if (a.alive && teamOf(a) === M.team) { x.beginPath(); x.arc(tx(a.pos.x), tz(a.pos.z), 4, 0, 7); x.fill(); } }
   const pp_ = M.spect ? camera.position : me.pos, yaw = M.spect ? camera.rotation.y : me.yaw, px = tx(pp_.x), pz = tz(pp_.z);
