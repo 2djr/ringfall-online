@@ -207,17 +207,23 @@ function buildWorld(seed, scene) {
   // 특수 시설 자리(학교, 병원 등)
   const MARKS = [['school', '학교'], ['hospital', '병원'], ['church', '교회'], ['factory', '공장'], ['base', '군사 기지'], ['castle', '옛 성'], ['radio', '송신탑'], ['farm', '농장'], ['stadium', '경기장'], ['plant', '발전소']];
   W.marks = []; tries = 0;
+  // 군사 기지 섬: 본섬에서 떨어진 바다 한가운데 자리를 찾는다(땅은 아래 터 고르기에서 솟는다).
+  let isl = null; { const a0 = rnd() * 6.283; let bd = 1e9;
+    for (let k = 0; k < 32 && bd > 0; k++) { const a = a0 + k / 32 * 6.283, cx = Math.cos(a), cz = Math.sin(a); let dc = 0; for (let d = 300; d < 1500; d += 10) if (hAt(W, cx * d, cz * d) > 0) dc = d;
+      for (let D = dc + 250; D <= dc + 450; D += 25) { const x = cx * D, z = cz * D; if (Math.abs(x) > 1340 || Math.abs(z) > 1340) break; let ok = 1; for (let i = -270; i <= 270 && ok; i += 30) for (let j = -270; j <= 270; j += 30) if (i * i + j * j < 72900 && hAt(W, x + i, z + j) > -.5) { ok = 0; break; } if (ok) { isl = { x, z }; bd = 0; break; } }
+      if (bd > 0 && dc + 330 < bd) { bd = dc + 330; const D = Math.min(bd, 1340 / Math.max(Math.abs(cx), Math.abs(cz))); isl = { x: cx * D, z: cz * D }; } } }
   while (W.marks.length < MARKS.length && tries++ < 8000) {
+    if (MARKS[W.marks.length][0] === 'base') { W.marks.push({ x: isl.x, z: isl.z, h: 6, R: 150, type: 'base', name: '군사 기지 섬' }); continue; }
     const x = (rnd() - .5) * 2600, z = (rnd() - .5) * 2600, h = hAt(W, x, z);
-    if (h < 4 || h > 70 || W.towns.some(t => Math.hypot(t.x - x, t.z - z) < t.R + 120) || W.marks.some(t => Math.hypot(t.x - x, t.z - z) < 230)) continue;
+    if (h < 4 || h > 70 || W.towns.some(t => Math.hypot(t.x - x, t.z - z) < t.R + 120) || W.marks.some(t => Math.hypot(t.x - x, t.z - z) < t.R + 186)) continue;
     W.marks.push({ x, z, h, R: 44, type: MARKS[W.marks.length][0], name: MARKS[W.marks.length][1] });
   }
   // ---- 도로망: 마을과 시설을 잇는다 ----
-  const nodes = W.towns.map(t => ({ x: t.x, z: t.z, r: t.R + 1 })).concat(W.marks.map(m => ({ x: m.x, z: m.z, r: 48 })));
+  const nodes = W.towns.map(t => ({ x: t.x, z: t.z, r: t.R + 1 })).concat(W.marks.map(m => ({ x: m.x, z: m.z, r: m.R + 4, isl: m.type === 'base' })));
   const edges = [], inTree = [0], ekey = new Set(), addEdge = (a, b) => { const k = Math.min(a, b) + '_' + Math.max(a, b); if (!ekey.has(k)) { ekey.add(k); edges.push([a, b]); } };
   const nd = (a, b) => Math.hypot(nodes[a].x - nodes[b].x, nodes[a].z - nodes[b].z);
   while (inTree.length < nodes.length) { let best = null, bd = 1e9; for (const a of inTree) for (let b = 0; b < nodes.length; b++) if (!inTree.includes(b) && nd(a, b) < bd) { bd = nd(a, b); best = [a, b]; } addEdge(best[0], best[1]); inTree.push(best[1]); }
-  for (let a = 0; a < nodes.length; a++) { const o = nodes.map((_, b) => b).filter(b => b !== a).sort((p, q) => nd(a, p) - nd(a, q)); for (const b of o.slice(0, 2)) if (nd(a, b) < 650) addEdge(a, b); }
+  for (let a = 0; a < nodes.length; a++) { const o = nodes.map((_, b) => b).filter(b => b !== a).sort((p, q) => nd(a, p) - nd(a, q)); for (const b of o.slice(0, 2)) if (nd(a, b) < 650 || nodes[a].isl) addEdge(a, b); }
   // 높은 곳과 물을 피해 휘어 가는 길을 찾는다.
   const plan = (ax, az, bx, bz, depth) => {
     const len = Math.hypot(bx - ax, bz - az); if (depth === 0 || len < 130) return [[ax, az]];
@@ -234,10 +240,16 @@ function buildWorld(seed, scene) {
   for (const [a, b] of edges) {
     const A = nodes[a], Bn = nodes[b], L = nd(a, b), ux = (Bn.x - A.x) / L, uz = (Bn.z - A.z) / L; if (L < A.r + Bn.r + 20) continue;
     const sx = A.x + ux * A.r, sz = A.z + uz * A.r, ex = Bn.x - ux * Bn.r, ez = Bn.z - uz * Bn.r;
-    let pts = plan(sx, sz, ex, ez, 3).concat([[ex, ez]]);
+    const brd = A.isl || Bn.isl; let pts;
+    if (brd) { // 섬에서는 바다를 곧게 건너 뭍에 닿은 뒤부터 길을 찾는다(다리).
+      const ix = A.isl ? sx : ex, iz = A.isl ? sz : ez, ox = A.isl ? ex : sx, oz = A.isl ? ez : sz, n = Math.ceil(Math.hypot(ox - ix, oz - iz) / 8); let lx = ox, lz = oz;
+      for (let k = 1; k < n; k++) { const x = lerp(ix, ox, k / n), z = lerp(iz, oz, k / n); if (hAt(W, x, z) > 2.5) { lx = lerp(ix, ox, Math.min(1, (k + 2) / n)); lz = lerp(iz, oz, Math.min(1, (k + 2) / n)); break; } }
+      pts = A.isl ? [[sx, sz]].concat(plan(lx, lz, ex, ez, 3), [[ex, ez]]) : plan(sx, sz, lx, lz, 3).concat([[lx, lz], [ex, ez]]);
+    } else pts = plan(sx, sz, ex, ez, 3).concat([[ex, ez]]);
     for (let it = 0; it < 2; it++) { const q = [pts[0]]; for (let i = 0; i < pts.length - 1; i++) { const p0 = pts[i], p1 = pts[i + 1]; q.push([p0[0] * .75 + p1[0] * .25, p0[1] * .75 + p1[1] * .25], [p0[0] * .25 + p1[0] * .75, p0[1] * .25 + p1[1] * .75]); } q.push(pts[pts.length - 1]); pts = q; }
     const rs = []; for (let i = 0; i < pts.length - 1; i++) { const p0 = pts[i], p1 = pts[i + 1], n = Math.max(1, Math.round(Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / 4)); for (let k = 0; k < n; k++) rs.push({ x: lerp(p0[0], p1[0], k / n), z: lerp(p0[1], p1[1], k / n) }); } rs.push({ x: ex, z: ez });
-    let wet = 0, run = 0; for (const p of rs) { if (hAt(W, p.x, p.z) < .5) { run++; wet = Math.max(wet, run); } else run = 0; } if (wet > 55) continue; // 바다를 길게 건너는 길은 놓지 않는다
+    let wet = 0, run = 0; for (const p of rs) { if (hAt(W, p.x, p.z) < .5) { run++; wet = Math.max(wet, run); } else run = 0; } if (wet > 55 && !brd) continue; // 바다를 길게 건너는 길은 놓지 않는다(다리는 예외)
+    if (brd) { rs.brd = 1; for (const p of rs) p.br = hAt(W, p.x, p.z) < 1.5; }
     roads.push(rs); for (const p of rs) { const ci = Math.floor((p.x + HALF) / 4), cj = Math.floor((p.z + HALF) / 4); for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) if (ci + di >= 0 && ci + di < 800 && cj + dj >= 0 && cj + dj < 800) rmask[(cj + dj) * 800 + ci + di] = 1; }
   }
   W.roads = roads; const roadPts = [].concat(...roads);
@@ -259,11 +271,12 @@ function buildWorld(seed, scene) {
   }
   // 길을 따라 땅을 고르고, 얕은 물은 둑길로 메운다.
   for (const rs of roads) {
-    const raw = rs.map(p => hAt(W, p.x, p.z)); rs.forEach((p, i) => { let s = 0, n = 0; for (let k = -6; k <= 6; k++) if (raw[i + k] !== undefined) { s += raw[i + k]; n++; } p.h = Math.max(s / n, 1.9); });
+    const raw = rs.map(p => hAt(W, p.x, p.z)); rs.forEach((p, i) => { let s = 0, n = 0; for (let k = -6; k <= 6; k++) if (raw[i + k] !== undefined) { s += raw[i + k]; n++; } p.h = Math.max(s / n, rs.brd ? 3.2 : 1.9); });
     for (const p of rs) {
       if (W.sites.some(s => Math.hypot(s.x - p.x, s.z - p.z) < s.R + 10)) continue;
-      const i0 = Math.max(0, Math.floor((p.x - 17 + HALF) / CS)), i1 = Math.min(GN, Math.ceil((p.x + 17 + HALF) / CS)), j0 = Math.max(0, Math.floor((p.z - 17 + HALF) / CS)), j1 = Math.min(GN, Math.ceil((p.z + 17 + HALF) / CS));
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const d = Math.hypot(-HALF + i * CS - p.x, -HALF + j * CS - p.z); if (d < 17) hs[j * n1 + i] = lerp(hs[j * n1 + i], p.h, d < 9 ? 1 : (17 - d) / 8 * .6); }
+      const ro = p.br ? 26 : 17, ri = p.br ? 14 : 9; // 다리 구간은 깊은 물에서도 꺼지지 않게 넓게 돋운다
+      const i0 = Math.max(0, Math.floor((p.x - ro + HALF) / CS)), i1 = Math.min(GN, Math.ceil((p.x + ro + HALF) / CS)), j0 = Math.max(0, Math.floor((p.z - ro + HALF) / CS)), j1 = Math.min(GN, Math.ceil((p.z + ro + HALF) / CS));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const d = Math.hypot(-HALF + i * CS - p.x, -HALF + j * CS - p.z); if (d < ro) hs[j * n1 + i] = lerp(hs[j * n1 + i], p.h, d < ri ? 1 : (ro - d) / (ro - ri) * .6); }
     }
   }
   // 지형 메시
@@ -296,7 +309,7 @@ function buildWorld(seed, scene) {
         const seg = (ax, az, bx, bz) => { const n = Math.ceil(2 * L / 6), pts = []; for (let i = 0; i <= n; i++) pts.push({ x: lerp(ax, bx, i / n), z: lerp(az, bz, i / n) }); ribbon(pts, 3.8, .09); };
         seg(t.x + d, t.z - L, t.x + d, t.z + L); seg(t.x - L, t.z + d, t.x + L, t.z + d); }
     }
-    for (const m of W.marks) ring(m.x, m.z, 48, 5, .13);
+    for (const m of W.marks) { ring(m.x, m.z, m.R + 4, 5, .13); if (m.type === 'base') for (const ax of [0, 1]) { const pts = []; for (let i = -154; i <= 154; i += 5.5) pts.push(ax ? { x: m.x + i, z: m.z } : { x: m.x, z: m.z + i }); ribbon(pts, 5, .1); } }
     const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), im = x.createImageData(64, 64), rr = mulberry32(77);
     for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) { let v = 62 + rr() * 26; if (i < 2 || i > 61) v = 120 + rr() * 30; else if ((i > 3 && i < 6) || (i > 57 && i < 60)) v = 205; else if (i > 29 && i < 34 && j < 30) v = 215; const k = (j * 64 + i) * 4; im.data[k] = v; im.data[k + 1] = v; im.data[k + 2] = v + 3; im.data[k + 3] = 255; }
     x.putImageData(im, 0, 0); const rt = new THREE.CanvasTexture(c); rt.wrapS = rt.wrapT = THREE.RepeatWrapping; rt.encoding = THREE.sRGBEncoding; rt.anisotropy = 4;
@@ -325,12 +338,12 @@ function buildWorld(seed, scene) {
     else if (m.type === 'hospital') P(0, -4, { w: 20, d: 14, nf: 3, col: 0xe9e9e4, roof: 0x9aa3a8 });
     else if (m.type === 'church') P(0, 2, { w: 9, d: 16, h: 6, col: 0xe6dfd0, roof: 0x4d5a66 });
     else if (m.type === 'factory') P(-4, 0, { w: 24, d: 16, h: 6.2, ware: 1 });
-    else if (m.type === 'base') { P(-14, -14, { w: 16, d: 7, col: 0x6f7868, roof: 0x4a5244 }); P(12, -16, { w: 7, d: 6, h: 2.7, col: 0x7a7d76, roof: 0x5c5f58, flat: 1 }); P(16, 10, { w: 7, d: 6, h: 2.7, col: 0x7a7d76, roof: 0x5c5f58, flat: 1 }); }
+    else if (m.type === 'base') { for (let gx = -3; gx <= 3; gx++) for (let gz = -3; gz <= 3; gz++) { if (!gx || !gz) continue; const r = rnd(); if (r < .1) continue; P(gx * 27, gz * 27, r < .3 ? { w: 18, d: 13, h: 6.2, ware: 1 } : r < .56 ? { w: 14, d: 9, nf: 2, col: 0x6f7868, roof: 0x4a5244 } : r < .7 ? { w: 13, d: 10, nf: 3, col: 0x7a7d76, roof: 0x5c5f58 } : { w: 8, d: 7, h: 2.7, col: 0x7a7d76, roof: 0x5c5f58, flat: 1 }); } }
     else if (m.type === 'castle') P(0, 2, { w: 11, d: 10, nf: 2, col: 0x8d8a80, roof: 0x6f6c64, flat: 1 });
     else if (m.type === 'radio') P(9, 4, { w: 6, d: 6, col: 0xb9c4c9, roof: 0x4d5a66, flat: 1 });
     else if (m.type === 'farm') { P(-8, -6, { w: 10, d: 14, h: 4.6, col: 0x9c3b2e, roof: 0x3d3a38 }); P(14, -10, { w: 8, d: 7, col: 0xd6d0c4, roof: 0x7a4b3a }); }
     else if (m.type === 'plant') P(0, 16, { w: 22, d: 14, h: 6.2, ware: 1 });
-    W.vehSpots.push([m.x + 30, m.z + 34]);
+    if (m.type === 'base') W.vehSpots.push([m.x + 2, m.z + 60], [m.x - 60, m.z + 2], [m.x + 2, m.z - 125]); else W.vehSpots.push([m.x + 30, m.z + 34]);
   }
   const addItem = (def, n, x, y, z) => W.items.push({ id: W.items.length, def, n, x, y, z });
   const loot = (x, y, z) => { const [d, n] = rollLoot(rnd); addItem(d, n, x, y, z); if (ITEMS[d].cat === 'weapon') { const a = IDX[ITEMS[d].ammo]; addItem(a, a === IDX.a12 ? 10 : 30, x + .7, y, z + .3); if (rnd() < .5) addItem(a, a === IDX.a12 ? 10 : 30, x - .5, y, z + .6); } };
@@ -412,13 +425,16 @@ function buildWorld(seed, scene) {
       for (const dz of [-5, 3]) { solid(X + 14, y - 1, Z + dz, 2, 23, 2, 0x8a5a48); B.box(X + 14, y + 22.3, Z + dz, 2.4, .8, 2.4, 0x3a3a3a); }
       for (const dx of [-14, -8]) { solid(X + dx, y - 1, Z + 15, 4.4, 6, 4.4, 0xb9bcc0); B.box(X + dx, y + 5.2, Z + 15, 3.4, .5, 3.4, 0x8f9499); }
       for (let i = 0; i < 3; i++) solid(X + 4 + i * 3.4, y - 1, Z + 16, 2.5, 3.6, 6.1, [0xb5523b, 0x3f6f8f, 0x4f7a52][i]); lootN(4, 26);
-    } else if (T === 'base') { // 담장, 망루, 모래주머니
-      const R = 36, WL = 0x7a7d76;
-      solid(X, y - 1, Z - R, 2 * R, 3.4, .5, WL); solid(X + R, y - 1, Z, .5, 3.4, 2 * R, WL); solid(X - R, y - 1, Z - 8, .5, 3.4, 2 * R - 16, WL);
-      solid(X - 21, y - 1, Z + R, 2 * R - 42, 3.4, .5, WL); solid(X + 21, y - 1, Z + R, 2 * R - 42, 3.4, .5, WL);
-      tower(X + 29, Z - 29, y); tower(X - 22, Z + 29, y);
-      for (let i = 0; i < 6; i++) { const bx = X - 8 + (i % 3) * 7, bz = Z + 22 - Math.floor(i / 3) * 14; solid(bx, y - 1, bz, 3.2, 2, .8, 0xb5a67c); }
-      for (let i = 0; i < 4; i++) solid(X - 4 + i * 2.2, y - 1, Z - 2, 1.6, 2.3, 1.6, 0x55603f); lootN(8, 40);
+    } else if (T === 'base') { // 담장과 네 문, 망루, 모래주머니, 헬기장, 다리 난간
+      const S = 105, WL = 0x7a7d76, sl = S - 7, so = 7 + sl / 2;
+      for (const a of [-1, 1]) for (const e of [-1, 1]) { solid(X + e * so, y - 1, Z + a * S, sl, 4.2, .6, WL); solid(X + a * S, y - 1, Z + e * so, .6, 4.2, sl, WL); tower(X + a * (S - 7), Z + e * (S - 7), y);
+        solid(X + e * 6, y - 1, Z + a * (S - 9), 3.2, 2, .8, 0xb5a67c); solid(X + a * (S - 9), y - 1, Z + e * 6, .8, 2, 3.2, 0xb5a67c); }
+      B.box(X + 10.5, y + .04, Z + 10.5, 9, .06, 9, 0x4a4f55); B.box(X + 10.5, y + .08, Z + 10.5, .6, .04, 5, 0xf0f0f0); B.box(X + 8.9, y + .08, Z + 10.5, .6, .04, 5, 0xf0f0f0); B.box(X + 12.1, y + .08, Z + 10.5, .6, .04, 5, 0xf0f0f0); B.box(X + 10.5, y + .08, Z + 10.5, 3, .04, .6, 0xf0f0f0);
+      for (let i = 0; i < 4; i++) solid(X - 13 + i * 2.2, y - 1, Z - 10, 1.6, 2.3, 1.6, 0x55603f);
+      for (let i = 0; i < 3; i++) solid(X - 12, y - 1, Z + 6 + i * 3.4, 6.1, 3.6, 2.5, [0x55603f, 0x6b6f5a, 0x3f4a3a][i]);
+      lootN(46, 185);
+      for (const rs of W.roads) if (rs.brd) rs.forEach((p, i) => { if (!p.br || !rs[i + 1]) return; const q = rs[i + 1], dl = Math.hypot(q.x - p.x, q.z - p.z) || 1, nx = -(q.z - p.z) / dl, nz = (q.x - p.x) / dl;
+        for (const e of [-1, 1]) { const tall = i % 10 === 0; solid(p.x + nx * e * 5, p.h - 1.5, p.z + nz * e * 5, tall ? 1 : .45, tall ? 8 : 2.6, tall ? 1 : .45, tall ? 0x8a8f94 : 0xb9bcc0); } });
     } else if (T === 'castle') { // 성벽(위로 걸어 다닐 수 있음), 모서리 탑, 무너진 구간
       const R = 22, TH = 2.4, HT = 3.44;
       const seg = (cx, cz, sx, sz) => solid(cx, y - 1, cz, sx, HT + 1, sz, STONE);
