@@ -19,7 +19,7 @@ const server = http.createServer((req, res) => {
 });
 
 const wss = new WebSocketServer({ server, maxPayload: MAX_MSG });
-const peers = new Map(), dirty = new Set(); // id -> { ws, pr, admin, tries }
+const banned = new Set(), peers = new Map(), dirty = new Set(); // id -> { ws, pr, admin, tries }
 const sendAll = (msg, except) => { const s = JSON.stringify(msg); for (const p of peers.values()) if (p !== except && p.ws.readyState === 1) p.ws.send(s); };
 const samePw = pw => { const a = crypto.createHash('sha256').update(String(pw)).digest(), b = crypto.createHash('sha256').update(ADMIN_PASSWORD).digest(); return !!ADMIN_PASSWORD && crypto.timingSafeEqual(a, b); };
 
@@ -38,12 +38,15 @@ wss.on('connection', ws => {
       ws.send(JSON.stringify({ t: 'hello', peers: [...peers.values()].filter(p => p !== me).map(p => [p.id, p.pr]) }));
       return;
     }
-    if (m.t === 'pres' && m.pr && typeof m.pr === 'object' && !Array.isArray(m.pr)) { me.pr = m.pr; dirty.add(me.id); }
+    if (m.t === 'pres' && m.pr && typeof m.pr === 'object' && !Array.isArray(m.pr)) { if (banned.has(me.id) && m.pr.r === 'p') m.pr.r = '-'; me.pr = m.pr; dirty.add(me.id); } // 강퇴된 사람은 참가자로 표시되지 않는다
     else if (m.t === 'admin') {
       if (++me.tries > 5) { ws.close(); return; } // 비밀번호 무작위 대입 방지
       me.admin = samePw(m.pw); ws.send(JSON.stringify({ t: 'admin', ok: me.admin }));
     }
-    else if (m.t === 'emit' && me.admin && typeof m.topic === 'string' && m.topic.length <= 16) sendAll({ t: 'emit', peer: me.id, topic: m.topic, data: m.data }, me);
+    else if (m.t === 'emit' && me.admin && typeof m.topic === 'string' && m.topic.length <= 16) {
+      if (m.topic === 'kick' && m.data && typeof m.data === 'object') { if (m.data.clear) banned.clear(); else if (typeof m.data.id === 'string') { banned.add(m.data.id); const p = peers.get(m.data.id); if (p) { p.pr = Object.assign({}, p.pr, { r: '-' }); dirty.add(p.id); } } }
+      sendAll({ t: 'emit', peer: me.id, topic: m.topic, data: m.data }, me);
+    }
   });
   ws.on('close', () => { if (me && peers.get(me.id) === me) { peers.delete(me.id); dirty.delete(me.id); sendAll({ t: 'left', peer: me.id }); } });
   ws.on('error', () => { });

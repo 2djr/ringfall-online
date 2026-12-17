@@ -59,12 +59,17 @@ const ITEMS = [
   { k: 'grip', name: '수직 손잡이', cat: 'att', as: 'grip', wt: 4, fit: ['smg', 'ar', 'dmr'] },
   { k: 'frag', name: '파쇄 수류탄', cat: 'nade', wt: 10 },
   { k: 'smoke', name: '연막탄', cat: 'nade', wt: 8 },
+  // 근접 무기: 총을 들지 않았을 때(X) 주먹 대신 휘두른다.
+  { k: 'pan', name: '프라이팬', cat: 'melee', dmg: 55, cd: .65, reach: 2.4 },
+  { k: 'blade', name: '벌목도', cat: 'melee', dmg: 45, cd: .45, reach: 2.6 },
+  { k: 'bar', name: '쇠지렛대', cat: 'melee', dmg: 50, cd: .55, reach: 2.9 },
 ];
 const IDX = {}; ITEMS.forEach((d, i) => { d.i = i; IDX[d.k] = i; });
 const PACK_CAP = [120, 270, 370, 470], ARMOR_RED = [0, .3, .4, .55];
 function wpick(rnd, arr) { let s = 0; for (const a of arr) s += a[1]; let r = rnd() * s; for (const a of arr) { r -= a[1]; if (r <= 0) return a[0]; } return arr[0][0]; }
 function rollLoot(rnd) {
   const r = rnd(), lv = () => wpick(rnd, [[1, 55], [2, 32], [3, 13]]);
+  if (r < .04) return [IDX[wpick(rnd, [['pan', 1], ['blade', 1], ['bar', 1]])], 1];
   if (r < .20) return [IDX[wpick(rnd, [['p9', 20], ['vex', 20], ['kara', 18], ['volk', 14], ['hammer', 12], ['lynx', 8], ['falcon', 6]])], 1];
   if (r < .40) { const a = wpick(rnd, [['a9', 3], ['a556', 3], ['a762', 3], ['a12', 1.5]]); return [IDX[a], a === 'a12' ? 10 : 30]; }
   if (r < .58) { const h = wpick(rnd, [['bandage', 50], ['aid', 35], ['medkit', 15]]); return [IDX[h], h === 'bandage' ? 3 : 1]; }
