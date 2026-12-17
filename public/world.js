@@ -195,7 +195,7 @@ function buildWorld(seed, scene) {
   for (let j = 0; j < n1; j++) for (let i = 0; i < n1; i++) {
     const x = -HALF + i * CS, z = -HALF + j * CS, d = Math.hypot(x, z) / 1500 * (.85 + .3 * vnoise(x / 900 + 3, z / 900 + 9, seed + 999));
     const e = fbm(x / 650 + 7, z / 650 + 3, seed, 5), v = e * .9 + .3 - d * d * 1.15;
-    hs[j * n1 + i] = v > 0 ? v * v * 150 : v * 60;
+    hs[j * n1 + i] = (v > 0 ? v * v * 150 : v * 60) + (v > .05 ? (fbm(x / 75 + 11, z / 75 + 5, seed + 31, 2) - .5) * 11 * clamp((v - .05) * 8, 0, 1) : 0); // 잔구릉: 먼 시야를 끊는다
   }
   // 마을과 외딴 집 자리
   let tries = 0;
@@ -405,29 +405,46 @@ function buildWorld(seed, scene) {
     }
     loot(cxs + 1.7, y + .12, czs + 3.6); loot(cxs - 1.7, y + .12, czs - 3.4);
   }
+  // 들판의 돌담: 지형을 따라 3m씩 이어 놓는다.
+  for (let i = 0, n = 0; i < 900 && n < 170; i++) {
+    const x = (rnd() - .5) * 2900, z = (rnd() - .5) * 2900, h0 = hAt(W, x, z); if (h0 < 3 || h0 > 100 || W.sites.some(s => Math.hypot(s.x - x, s.z - z) < s.R + 22)) continue; n++;
+    const ax = rnd() < .5, len = 3 + Math.floor(rnd() * 5);
+    for (let k = 0; k < len; k++) { if (rnd() < .12) continue; const sx = x + (ax ? k * 3 : 0), sz = z + (ax ? 0 : k * 3), h = hAt(W, sx, sz); if (h < 2) break; solid(sx, h - 1.2, sz, ax ? 3 : .7, 2.5 + rnd() * .2, ax ? .7 : 3, 0x8d8a80); }
+  }
   const bm = dual(B.mesh(null), new THREE.MeshLambertMaterial({ vertexColors: true, map: T.wall }), new THREE.MeshStandardMaterial({ vertexColors: true, map: T.wall, roughness: .9, metalness: 0 })); bm.castShadow = bm.receiveShadow = true; scene.add(bm);
 
-  // 나무와 바위
-  const trees = [], rocks = []; const clear = (x, z, pad) => !W.sites.some(s => Math.hypot(s.x - x, s.z - z) < s.R + pad);
-  for (let i = 0; i < 5200 && trees.length < 2800; i++) {
+  // 나무, 바위, 덤불: 엄폐물이자 시야 가림막
+  const trees = [], rocks = [], bushes = []; const clear = (x, z, pad) => !W.sites.some(s => Math.hypot(s.x - x, s.z - z) < s.R + pad);
+  for (let i = 0; i < 9500 && trees.length < 4600; i++) {
     const x = (rnd() - .5) * 3000, z = (rnd() - .5) * 3000, h = hAt(W, x, z);
     if (h < 2.5 || h > 125 || !clear(x, z, 6)) continue;
-    if (vnoise(x / 180, z / 180, seed + 77) < .52 && rnd() > .12) continue;
+    if (vnoise(x / 180, z / 180, seed + 77) < .46 && rnd() > .22) continue;
     trees.push([x, h, z, .8 + rnd() * .8, rnd()]);
   }
-  for (let i = 0; i < 900 && rocks.length < 380; i++) { const x = (rnd() - .5) * 3000, z = (rnd() - .5) * 3000, h = hAt(W, x, z); if (h < 1 || !clear(x, z, 4)) continue; rocks.push([x, h, z, 1 + rnd() * 2.6, rnd() * 6]); }
+  for (let i = 0; i < 2600 && rocks.length < 1000; i++) { const x = (rnd() - .5) * 3000, z = (rnd() - .5) * 3000, h = hAt(W, x, z); if (h < 1 || !clear(x, z, 4)) continue; const q = rnd(); rocks.push([x, h, z, 1.2 + q * q * 4.2, rnd() * 6]); }
+  for (let i = 0; i < 9000 && bushes.length < 3800; i++) { const x = (rnd() - .5) * 3000, z = (rnd() - .5) * 3000, h = hAt(W, x, z); if (h < 2 || h > 115 || !clear(x, z, 3)) continue; bushes.push([x, h, z, 1 + rnd() * 1.1, rnd()]); }
   const dm = new THREE.Object3D(), cc = new THREE.Color();
-  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(.22, .34, 3, 5), new THREE.MeshLambertMaterial({ color: 0x8a6846, map: T.bark }), trees.length);
-  const leaf = new THREE.InstancedMesh(new THREE.ConeGeometry(2.3, 5.2, 7), new THREE.MeshLambertMaterial({ color: 0xffffff, map: T.leaf }), trees.length);
-  const leaf2 = new THREE.InstancedMesh(new THREE.ConeGeometry(1.6, 4.2, 7), new THREE.MeshLambertMaterial({ color: 0xffffff, map: T.leaf }), trees.length); W.leaf2 = leaf2;
-  trees.forEach((t, i) => {
-    dm.position.set(t[0], t[1] + 1.5 * t[3], t[2]); dm.scale.setScalar(t[3]); dm.rotation.set(0, t[4] * 6, 0); dm.updateMatrix(); trunk.setMatrixAt(i, dm.matrix);
-    dm.position.y = t[1] + 4.9 * t[3]; dm.updateMatrix(); leaf.setMatrixAt(i, dm.matrix); dm.position.y = t[1] + 7.6 * t[3]; dm.updateMatrix(); leaf2.setMatrixAt(i, dm.matrix); leaf2.setColorAt(i, cc.setRGB(.26 + t[4] * .14, .56 + t[4] * .18, .28 + t[4] * .06).convertSRGBToLinear());
-    leaf.setColorAt(i, cc.setRGB(.22 + t[4] * .14, .48 + t[4] * .18, .25 + t[4] * .06).convertSRGBToLinear()); addCol(W, t[0] - .3, t[1] - 1, t[2] - .3, t[0] + .3, t[1] + 4, t[2] + .3);
-  });
-  const rock = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0x9c9a94, map: T.wall }), rocks.length);
-  rocks.forEach((r, i) => { dm.position.set(r[0], r[1] + r[3] * .25, r[2]); dm.scale.set(r[3], r[3] * .7, r[3]); dm.rotation.set(0, r[4], 0); dm.updateMatrix(); rock.setMatrixAt(i, dm.matrix); const e = r[3] * .7; addCol(W, r[0] - e, r[1] - 1, r[2] - e, r[0] + e, r[1] + r[3] * .75, r[2] + e); });
-  for (const m of [trunk, leaf, leaf2, rock]) { m.frustumCulled = false; m.castShadow = true; scene.add(m); }
+  // 맵을 8×8 구역으로 나눠, 화면 밖 구역은 그리지 않는다(저사양 기기용).
+  const chunked = (list, geo, mat, place, color, shadow) => {
+    const groups = new Map(), out = [];
+    for (const it of list) { const k = Math.floor((it[0] + HALF) / 400) * 8 + Math.floor((it[2] + HALF) / 400); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
+    for (const [k, arr] of groups) {
+      const cx = Math.floor(k / 8) * 400 - HALF + 200, cz = (k % 8) * 400 - HALF + 200, g = geo.clone(); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 60, 0), 345);
+      const m = new THREE.InstancedMesh(g, mat, arr.length); m.position.set(cx, 0, cz); m.updateMatrix(); m.matrixAutoUpdate = false;
+      arr.forEach((it, i) => { place(it); dm.position.x -= cx; dm.position.z -= cz; dm.updateMatrix(); m.setMatrixAt(i, dm.matrix); if (color) m.setColorAt(i, color(it)); });
+      m.castShadow = !!shadow; scene.add(m); out.push(m);
+    }
+    return out;
+  };
+  const leafMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: T.leaf });
+  chunked(trees, new THREE.CylinderGeometry(.22, .34, 3, 5), new THREE.MeshLambertMaterial({ color: 0x8a6846, map: T.bark }), t => { dm.position.set(t[0], t[1] + 1.5 * t[3], t[2]); dm.scale.setScalar(t[3]); dm.rotation.set(0, t[4] * 6, 0); });
+  chunked(trees, new THREE.ConeGeometry(2.3, 5.2, 7), leafMat, t => { dm.position.set(t[0], t[1] + 4.9 * t[3], t[2]); dm.scale.setScalar(t[3]); dm.rotation.set(0, t[4] * 6, 0); }, t => cc.setRGB(.2 + t[4] * .12, .42 + t[4] * .16, .22 + t[4] * .06).convertSRGBToLinear(), true);
+  W.leaf2 = chunked(trees, new THREE.ConeGeometry(1.6, 4.2, 7), leafMat, t => { dm.position.set(t[0], t[1] + 7.6 * t[3], t[2]); dm.scale.setScalar(t[3]); dm.rotation.set(0, t[4] * 6, 0); }, t => cc.setRGB(.24 + t[4] * .12, .5 + t[4] * .16, .25 + t[4] * .06).convertSRGBToLinear());
+  for (const t of trees) addCol(W, t[0] - .3, t[1] - 1, t[2] - .3, t[0] + .3, t[1] + 4, t[2] + .3);
+  chunked(rocks, new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0x9c9a94, map: T.wall }), r => { dm.position.set(r[0], r[1] + r[3] * .25, r[2]); dm.scale.set(r[3], r[3] * .7, r[3]); dm.rotation.set(0, r[4], 0); }, null, true);
+  for (const r of rocks) { const e = r[3] * .7; addCol(W, r[0] - e, r[1] - 1, r[2] - e, r[0] + e, r[1] + r[3] * .75, r[2] + e); }
+  // 덤불은 몸을 숨길 수 있지만 총알과 사람은 지나간다.
+  chunked(bushes, new THREE.IcosahedronGeometry(1, 0), leafMat, s => { dm.position.set(s[0], s[1] + s[3] * .55, s[2]); dm.scale.set(s[3] * 1.35, s[3] * .95, s[3] * 1.35); dm.rotation.set(0, s[4] * 6, 0); }, s => cc.setRGB(.18 + s[4] * .14, .4 + s[4] * .14, .2 + s[4] * .08).convertSRGBToLinear());
 
   // 차량 추가 자리, 폭풍 원, 수송기 경로, 보급
   for (let i = 0; i < 40 && W.vehSpots.length < 30; i++) { const x = (rnd() - .5) * 2600, z = (rnd() - .5) * 2600; if (hAt(W, x, z) > 2 && hAt(W, x, z) < 80 && clear(x, z, 5)) W.vehSpots.push([x, z]); }

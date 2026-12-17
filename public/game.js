@@ -10,8 +10,8 @@ try { const s = localStorage.getItem('rf_q'); if (s) { Q.hi = s === 'hi'; Q.manu
 function applyQ() {
   if (!scene || !W) return;
   for (const [m, lo, hi] of W.sw) m.material = Q.hi ? hi : lo;
-  sun.castShadow = Q.hi; W.leaf2.visible = Q.hi; if (grass) grass.visible = Q.hi;
-  scene.fog.near = Q.hi ? 320 : 220; scene.fog.far = Q.hi ? 2000 : 1300; camera.far = Q.hi ? 4500 : 4200; camera.updateProjectionMatrix();
+  sun.castShadow = Q.hi; for (const m of W.leaf2) m.visible = Q.hi; if (grass) grass.visible = Q.hi;
+  scene.fog.near = Q.hi ? 110 : 100; scene.fog.far = Q.hi ? 1000 : 850; camera.far = Q.hi ? 4500 : 4200; camera.updateProjectionMatrix();
   renderer.setPixelRatio(Q.hi ? Math.min(devicePixelRatio || 1, 1.5) : Q.pr); resize();
 }
 function setQ(hi, manual) { Q.hi = hi; Q.pr = 1; slowT = 0; if (manual) { Q.manual = true; try { localStorage.setItem('rf_q', hi ? 'hi' : 'lo'); } catch (e) { } } applyQ(); toast(hi ? '고화질 (O 키로 변경)' : '성능 우선 화질 (O 키로 변경)'); }
@@ -319,7 +319,7 @@ function syncPeer(peer) {
   let a = actors.get(id);
   if (pr.r !== 'p' || pr.m !== M.id || !Array.isArray(pr.p)) { if (a) dropPeer(id); return; }
   if (!a) {
-    a = { id, name: String(pr.n || '학생').slice(0, 12), kind: 'remote', pos: new V3(pr.p[0], pr.p[1], pr.p[2]), tpos: new V3(), yaw: 0, pitch: 0, hp: 100, alive: true, state: 'plane', crouch: false, wIdx: -1, fseq: pr.f || 0, kills: 0, gear: [0, 0, 0], spd: 0, fov: BASE_FOV, model: makeHuman(0xc8553a) };
+    a = { id, name: String(pr.n || '학생').slice(0, 12), kind: 'remote', pos: new V3(pr.p[0], pr.p[1], pr.p[2]), tpos: new V3(), yaw: 0, pitch: 0, hp: 100, alive: true, state: 'plane', crouch: false, wIdx: -1, fseq: pr.f || 0, kills: 0, gear: [0, 0, 0], spd: 0, fov: BASE_FOV, model: makeHuman(0x7a6a4f) };
     if (M.spect || (M.ts > 1 && teamOf(a) === M.team)) a.model.add(a.tag = nameTag(a.name)); scene.add(a.model); actors.set(id, a);
   }
   a.tpos.set(+pr.p[0] || 0, +pr.p[1] || 0, +pr.p[2] || 0); if (Array.isArray(pr.a)) { a.tyaw = +pr.a[0] || 0; a.pitch = +pr.a[1] || 0; }
