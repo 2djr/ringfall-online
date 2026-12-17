@@ -194,7 +194,7 @@ function startMatch(o) {
   show('lobby', false); show('result', false); show('hud', !M.spect); show('admin', M.spect); show('spechud', false); show('mini', true); show('topbar', true);
   center(M.spect ? '관전 모드: 왼쪽 목록에서 학생을 선택하세요' : '수송기 탑승 완료', 4); pushPresence(true);
 }
-function backToLobby() { if (document.pointerLockElement) document.exitPointerLock(); clearMatch(); M = null; invOpen = mapOpen = false; document.body.classList.remove('play'); S.play = false; for (const id of ['hud', 'admin', 'result', 'inv', 'bigmap', 'spechud', 'mini', 'topbar', 'scope', 'zonefx', 'clickhint']) show(id, false); show('lobby', true); renderLobby(); pushPresence(true); }
+function backToLobby() { if (document.pointerLockElement) document.exitPointerLock(); clearMatch(); M = null; invOpen = mapOpen = false; document.body.classList.remove('play', 'ing'); S.play = S.ing = false; for (const id of ['hud', 'admin', 'result', 'inv', 'bigmap', 'spechud', 'mini', 'topbar', 'scope', 'zonefx', 'clickhint']) show(id, false); show('lobby', true); renderLobby(); pushPresence(true); }
 
 // ---------- 팀 ----------
 function teamOf(a) { return a === me ? M.team : a.kind === 'bot' ? (M.ts > 1 ? 'B' + Math.floor(a.idx / M.ts) : a.id) : (M.teams[a.id] != null ? M.teams[a.id] : a.id); }
@@ -690,7 +690,7 @@ function frame() {
     if (e.t <= 0) { scene.remove(e.m); if (e.type !== 'nade') { e.m.geometry.dispose(); e.m.material.dispose(); } fx.splice(i, 1); }
   }
   // 마우스: 플레이 중에는 커서를 숨기고, 고정이 풀렸으면 안내를 띄운다. 고정이 막힌 환경에서는 화면 가장자리에 대면 계속 돈다.
-  const play = !invOpen && !mapOpen && $('result').hidden; if (play !== S.play) { S.play = play; document.body.classList.toggle('play', play); }
+  if (!S.ing) { S.ing = true; document.body.classList.add('ing'); } const play = !invOpen && !mapOpen && $('result').hidden; if (play !== S.play) { S.play = play; document.body.classList.toggle('play', play); }
   const hint = play && !locked && (M.spect ? !spec.target : me.alive) ? (S.noLock ? '마우스 고정이 막혀 있습니다 · P를 눌러 전체 화면으로 하세요 · 화면 끝에 커서를 대면 계속 돕니다' : '화면을 클릭하면 조작이 시작됩니다 · P 전체 화면') : ''; setText('clickhint', hint); show('clickhint', !!hint);
   if (S.noLock && !locked && play && S.mx != null) { const o = M.spect ? spec : me, ex = S.mx < .07 ? S.mx / .07 - 1 : S.mx > .93 ? (S.mx - .93) / .07 : 0, ey = S.my < .07 ? S.my / .07 - 1 : S.my > .93 ? (S.my - .93) / .07 : 0; o.yaw -= ex * 2.4 * dt; o.pitch = clamp(o.pitch - ey * 1.6 * dt, -1.5, 1.5); }
   updateCamera(dt);
@@ -774,12 +774,12 @@ function drawInv() {
 }
 function toggleInv(on) { if (!me || !me.alive || M.spect) return; invOpen = on; show('inv', on); if (on) { if (document.pointerLockElement) document.exitPointerLock(); drawInv(); } else lock(); }
 function toggleMap(on) { mapOpen = on; show('bigmap', on); if (on) { if (document.pointerLockElement) document.exitPointerLock(); drawBig(); } else if (!M.spect) lock(); }
-function lock() { const c = $('c'); try { const p = c.requestPointerLock && c.requestPointerLock(); if (p && p.catch) p.catch(() => { S.noLock = true; }); } catch (e) { S.noLock = true; } }
+function lock() { if (S.touch) return; const c = $('c'); try { const p = c.requestPointerLock && c.requestPointerLock(); if (p && p.catch) p.catch(() => { S.noLock = true; }); } catch (e) { S.noLock = true; } }
 
 // ---------- 입력 ----------
 function initInput() {
   const c = $('c');
-  document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === c; if (locked) S.noLock = false; });
+  document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === c || !!S.touch; if (locked) S.noLock = false; });
   document.addEventListener('pointerlockerror', () => { S.noLock = true; });
   c.addEventListener('mousedown', e => {
     audio(); if (!M) return; if (!locked) { lock(); if (!S.noLock && !M.spect) return; } // 고정이 풀려 있으면 클릭할 때마다 다시 시도한다
@@ -816,6 +816,45 @@ function initInput() {
   addEventListener('keyup', e => { keys[e.code] = false; });
   addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseL = false; });
   $('bigc').addEventListener('click', e => { if (!M) return; const r = e.target.getBoundingClientRect(); M.mark = [(e.clientX - r.left) / r.width * MAP - HALF, (e.clientY - r.top) / r.height * MAP - HALF]; drawBig(); });
+  // ---- 터치 조작: 대기실에서 고른다. 버튼은 기존 키 입력을 그대로 흉내 낸다. ----
+  {
+    const lab = document.createElement('label'); lab.className = 'rowx'; lab.innerHTML = '조작 방식 <select id="ctl"><option value="kb">키보드·마우스</option><option value="touch">터치 화면</option></select>'; (document.querySelector('.lb-main') || document.body).append(lab);
+    const st = document.createElement('style'); st.textContent = '#touch{display:none}body.ing.touch #touch{display:block}#touch button{position:fixed;z-index:30;width:60px;height:60px;border-radius:50%;border:1px solid rgba(255,255,255,.4);background:rgba(14,24,27,.45);color:#fff;font-size:13px;font-weight:600;padding:0;touch-action:none;-webkit-tap-highlight-color:transparent}#touch button.on{background:rgba(255,182,41,.55)}#ttop{position:fixed;left:10px;top:10px;z-index:30;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(50vw - 110px)}#touch #ttop button{position:static;width:50px;height:44px;border-radius:8px;font-size:12px}#tstick{position:fixed;z-index:29;width:124px;height:124px;margin:-62px;border-radius:50%;border:2px solid rgba(255,255,255,.4);pointer-events:none;display:none}#tstick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:rgba(255,255,255,.45)}body.touch #c{touch-action:none}body.touch #weapon{bottom:auto;top:250px}body.touch #feed{top:116px}';
+    document.head.append(st);
+    const T = document.createElement('div'), top = document.createElement('div'), ring = document.createElement('div'), knob = document.createElement('i'); T.id = 'touch'; top.id = 'ttop'; ring.id = 'tstick'; ring.append(knob); T.append(top, ring); document.body.append(T);
+    const mk = (k, label, css) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.k = k; b.textContent = label; if (css) { b.style.cssText = css; T.append(b); } else top.append(b); };
+    mk('fire', '발사', 'right:26px;bottom:70px;width:86px;height:86px;font-size:15px'); mk('ads', '조준', 'right:126px;bottom:36px'); mk('KeyR', '장전', 'right:196px;bottom:24px'); mk('Space', '점프', 'right:30px;bottom:172px');
+    mk('KeyC', '앉기', 'right:122px;bottom:106px'); mk('KeyZ', '엎드림', 'right:194px;bottom:94px'); mk('KeyF', 'F', 'right:102px;bottom:178px');
+    for (const [k, l] of [['Tab', '가방'], ['KeyM', '지도'], ['next', '무기'], ['KeyG', '수류탄'], ['KeyT', '연막'], ['heal', '치료'], ['KeyP', '전체'], ['ArrowLeft', '◀'], ['ArrowRight', '▶']]) mk(k, l);
+    const sel = $('ctl'), setCtl = v => { S.touch = v === 'touch'; document.body.classList.toggle('touch', S.touch); locked = document.pointerLockElement === c || S.touch; try { localStorage.setItem('rf_ctl', v); } catch (e) { } };
+    try { sel.value = localStorage.getItem('rf_ctl') === 'touch' ? 'touch' : 'kb'; } catch (e) { } setCtl(sel.value); sel.onchange = () => setCtl(sel.value);
+    const key = (code, down) => dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, cancelable: true }));
+    const press = (b, down) => {
+      if (b === 'fire') { if (down && !M.spect && me) { mouseL = true; tryFire(true); } else mouseL = false; }
+      else if (b === 'KeyP') { if (!down) { key(b, true); key(b, false); } } // 전체 화면은 손을 뗄 때만 허용된다
+      else if (!down) { if (!['ads', 'next', 'heal', 'KeyC'].includes(b)) key(b, false); }
+      else if (b === 'ads') { if (me && me.alive) me.ads = !me.ads && !!curW() && me.state === 'ground' && me.reloadT <= 0; }
+      else if (b === 'next') dispatchEvent(new WheelEvent('wheel', { deltaY: 1 }));
+      else if (b === 'heal') { if (me && me.alive) { const k = (me.hp < 50 ? ['aid', 'medkit', 'bandage'] : ['bandage', 'aid', 'medkit']).concat('drink', 'pill').find(k => me.bag[IDX[k]]); if (k) startHeal(IDX[k]); else toast('치료 아이템이 없습니다'); } }
+      else if (b === 'KeyC') key(b, !keys.KeyC); // 앉기는 누를 때마다 바뀐다
+      else key(b, true);
+    };
+    const tch = {}; let stick = false;
+    const setStick = (dx, dy) => { const d = Math.hypot(dx, dy), on = d > 14, k = Math.min(1, 62 / (d || 1)); keys.KeyW = on && dy < -d * .38; keys.KeyS = on && dy > d * .38; keys.KeyA = on && dx < -d * .38; keys.KeyD = on && dx > d * .38; keys.ShiftLeft = d > 58 && keys.KeyW; knob.style.transform = 'translate(' + dx * k + 'px,' + dy * k + 'px)'; };
+    addEventListener('touchstart', e => {
+      if (!S.touch || !M) return;
+      for (const t of e.changedTouches) { const el = t.target, b = el.dataset && el.dataset.k, x = t.clientX, y = t.clientY;
+        if (b) { e.preventDefault(); audio(); tch[t.identifier] = { b, x, y, el }; el.classList.add('on'); press(b, true); }
+        else if (el === c) { e.preventDefault(); audio(); if (!stick && x < innerWidth * .38 && y > innerHeight * .3) { stick = true; tch[t.identifier] = { stick: 1, x, y }; ring.style.cssText = 'display:block;left:' + x + 'px;top:' + y + 'px'; setStick(0, 0); } else tch[t.identifier] = { x, y }; } }
+    }, { passive: false });
+    addEventListener('touchmove', e => {
+      for (const t of e.changedTouches) { const o = tch[t.identifier]; if (!o) continue; e.preventDefault();
+        if (o.stick) setStick(t.clientX - o.x, t.clientY - o.y);
+        else if (!o.b || o.b === 'fire') { const a = M && (M.spect ? spec : me); if (a && !invOpen && !mapOpen) { const q = .0048 * camera.fov / BASE_FOV; a.yaw -= (t.clientX - o.x) * q; a.pitch = clamp(a.pitch - (t.clientY - o.y) * q, -1.5, 1.5); } o.x = t.clientX; o.y = t.clientY; } }
+    }, { passive: false });
+    const end = e => { for (const t of e.changedTouches) { const o = tch[t.identifier]; if (!o) continue; delete tch[t.identifier]; if (o.stick) { stick = false; setStick(0, 0); ring.style.display = 'none'; } else if (o.b) { if (o.b !== 'KeyC' || !keys.KeyC) o.el.classList.remove('on'); if (M) press(o.b, false); else mouseL = false; } } };
+    addEventListener('touchend', end); addEventListener('touchcancel', end);
+  }
   addEventListener('resize', resize);
 }
 function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
