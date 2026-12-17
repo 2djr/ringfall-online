@@ -89,7 +89,7 @@ function updateGrass() {
   if (cp.y - hAt(W, cp.x, cp.z) < 60) for (let i = -34; i <= 34 && n < 5200; i++) for (let j = -34; j <= 34 && n < 5200; j++) {
     const ci = c0 + i, cj = c1 + j, r1_ = hash2(ci, cj, 91), r2_ = hash2(ci, cj, 17); if (r1_ < .12) continue;
     const x = (ci + r1_) * CS2, z = (cj + r2_) * CS2, d = Math.hypot(x - cp.x, z - cp.z); if (d > R) continue;
-    const h = hAt(W, x, z); if (h < 1.6 || h > 110 || near.some(s => Math.hypot(s.x - x, s.z - z) < s.R + 4)) continue;
+    const h = hAt(W, x, z); if (h < 1.6 || h > 110 || W.noGrass(x, z) || near.some(s => Math.hypot(s.x - x, s.z - z) < s.R + 4)) continue;
     const sc = (.7 + r2_ * .7) * clamp((R - d) / 9, 0, 1); GD.position.set(x, h - .03, z); GD.rotation.y = r1_ * 6.283; GD.scale.set(sc, sc, sc); GD.updateMatrix(); grass.setMatrixAt(n++, GD.matrix);
   }
   grass.count = n; grass.instanceMatrix.needsUpdate = true;
