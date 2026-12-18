@@ -11,7 +11,7 @@ function applyQ() {
   if (!scene || !W) return;
   for (const [m, lo, hi] of W.sw) m.material = Q.hi ? hi : lo;
   sun.castShadow = Q.hi; for (const m of W.leaf2) m.visible = Q.hi; if (grass) grass.visible = Q.hi;
-  scene.fog.near = Q.hi ? 110 : 100; scene.fog.far = Q.hi ? 1000 : 850; camera.far = Q.hi ? 4500 : 4200; camera.updateProjectionMatrix();
+  const fk = M && M.wx ? M.wx.fk : 1; scene.fog.near = (Q.hi ? 110 : 100) * fk; scene.fog.far = (Q.hi ? 1000 : 850) * fk; camera.far = Q.hi ? 4500 : 4200; camera.updateProjectionMatrix();
   renderer.setPixelRatio(Q.hi ? Math.min(devicePixelRatio || 1, 1.5) : Q.pr); resize();
 }
 function setQ(hi, manual) { Q.hi = hi; Q.pr = 1; slowT = 0; if (manual) { Q.manual = true; try { localStorage.setItem('rf_q', hi ? 'hi' : 'lo'); } catch (e) { } } applyQ(); toast(hi ? '고화질 (O 키로 변경)' : '성능 우선 화질 (O 키로 변경)'); }
@@ -57,17 +57,27 @@ const lam = (c, glow) => MATS[c + (glow ? 'g' : '')] || (MATS[c + (glow ? 'g' : 
 const geo = (x, y, z) => GEOS[x + '_' + y + '_' + z] || (GEOS[x + '_' + y + '_' + z] = new THREE.BoxGeometry(x, y, z));
 const LVC = [0, 0xcfd6dc, 0x4a8bff, 0xc04cff];
 const SUN_DIR = new V3(.5, 1, .3).normalize();
+// 날씨·시간대: 판마다 시드로 정해서 모든 참가자가 같은 하늘을 본다. fk는 시야 거리 배율, vis는 봇의 시야 배율.
+const WXS = [
+  { n: '맑음', p: 38, lo: 0xc6dcea, hi: 0x3f82cc, fog: 0xcfe0ea, fk: 1, vis: 1, sun: 2.4, sc: 0xfff0d0, hem: 1, dir: [.5, 1, .3], cc: 0xffffff, co: .88 },
+  { n: '노을', gc: 0xffd2b0, p: 16, lo: 0xf0b07c, hi: 0x4a5f9c, fog: 0xe4b48c, fk: .9, vis: 1, sun: 1.9, sc: 0xffa860, hem: .8, dir: [.85, .26, .3], cc: 0xffd2b0, co: .8 },
+  { n: '흐림', gc: 0xd0d4d4, p: 16, lo: 0xb4bcc2, hi: 0x7f8a94, fog: 0xb4bcc2, fk: .75, vis: .9, sun: 1, sc: 0xdfe4e8, hem: 1.15, dir: [.4, 1, .3], cc: 0xc4c9cd, co: .95, nosun: 1 },
+  { n: '안개', gc: 0xd8dcdc, p: 12, lo: 0xc9cfd2, hi: 0xaab4ba, fog: 0xc9cfd2, fk: .22, vis: .4, sun: .9, sc: 0xe8ecee, hem: 1.1, dir: [.4, 1, .3], cc: 0xd0d4d6, co: .5, nosun: 1 },
+  { n: '비', gc: 0xb0b8b8, p: 10, lo: 0x8f989e, hi: 0x5f6a74, fog: 0x8f989e, fk: .5, vis: .7, sun: .7, sc: 0xd0d8de, hem: 1, dir: [.4, 1, .3], cc: 0x8a9096, co: .95, nosun: 1, rain: 1 },
+  { n: '달밤', gc: 0x33415e, p: 8, lo: 0x1c2740, hi: 0x070b18, fog: 0x18223a, fk: .6, vis: .55, sun: .6, sc: 0x9fb4ff, hem: .42, hs: 0x8fa4d8, dir: [-.4, .8, .4], cc: 0x39435c, co: .5, dc: 0xe6ecff },
+];
+function pickWx(seed) { if (window.RF_WX != null) return WXS[window.RF_WX]; let r = hash2(7, 13, seed) * 100; for (const w of WXS) if ((r -= w.p) < 0) return w; return WXS[0]; }
 // 하늘: 그러데이션 돔과 해(카메라를 따라감), 구름(고정)
-function addSky() {
-  const sg = new THREE.SphereGeometry(4000, 24, 14), p = sg.attributes.position, c = new Float32Array(p.count * 3), lo = new THREE.Color(0xc6dcea), hi = new THREE.Color(0x3f82cc), cc = new THREE.Color();
+function addSky(wx) {
+  const sg = new THREE.SphereGeometry(4000, 24, 14), p = sg.attributes.position, c = new Float32Array(p.count * 3), lo = new THREE.Color(wx.lo), hi = new THREE.Color(wx.hi), cc = new THREE.Color();
   for (let i = 0; i < p.count; i++) { cc.copy(lo).lerp(hi, clamp(p.getY(i) / 2600, 0, 1) ** .7); c[i * 3] = cc.r; c[i * 3 + 1] = cc.g; c[i * 3 + 2] = cc.b; }
   sg.setAttribute('color', new THREE.BufferAttribute(c, 3));
   sky = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })); sky.frustumCulled = false;
   { const pm = new THREE.PMREMGenerator(renderer), es = new THREE.Scene(); es.add(sky); scene.environment = pm.fromScene(es).texture; pm.dispose(); } // 하늘빛을 환경광으로
-  const disc = new THREE.Mesh(new THREE.SphereGeometry(110, 12, 8), new THREE.MeshBasicMaterial({ color: 0xfff4cf, fog: false })); disc.position.copy(SUN_DIR).multiplyScalar(3700); sky.add(disc); scene.add(sky);
+  const disc = new THREE.Mesh(new THREE.SphereGeometry(110, 12, 8), new THREE.MeshBasicMaterial({ color: wx.dc || 0xfff4cf, fog: false })); disc.position.copy(SUN_DIR).multiplyScalar(3700); disc.visible = !wx.nosun; sky.add(disc); scene.add(sky);
   { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), gr = x.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,244,210,.9)'); gr.addColorStop(.25, 'rgba(255,236,190,.28)'); gr.addColorStop(1, 'rgba(255,230,180,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
-    const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, fog: false, depthWrite: false })); gl.scale.set(1800, 1800, 1); gl.position.copy(disc.position); sky.add(gl); } // 햇무리
-  const n = 90, cl = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, transparent: true, opacity: .88 }), n), d = new THREE.Object3D();
+    const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, fog: false, depthWrite: false })); gl.scale.set(1800, 1800, 1); gl.position.copy(disc.position); gl.visible = !wx.nosun && !wx.dc; sky.add(gl); } // 햇무리
+  const n = 90, cl = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ color: wx.cc, fog: false, transparent: true, opacity: wx.co }), n), d = new THREE.Object3D();
   for (let i = 0; i < n; i += 3) { const x = (Math.random() - .5) * 6000, z = (Math.random() - .5) * 6000, y = 620 + Math.random() * 200; for (let k = 0; k < 3; k++) { d.position.set(x + (k - 1) * 90 + Math.random() * 40, y + Math.random() * 14, z + Math.random() * 60); d.scale.set(90 + Math.random() * 70, 16 + Math.random() * 12, 60 + Math.random() * 40); d.updateMatrix(); cl.setMatrixAt(i + k, d.matrix); } }
   cl.frustumCulled = false; scene.add(cl);
 }
@@ -79,7 +89,7 @@ function initGrass() {
   const g = new THREE.BufferGeometry(), P = [], U = [], N = [], I = [];
   for (let k = 0; k < 2; k++) { const a = k * Math.PI / 2, cx = Math.cos(a) * .55, cz = Math.sin(a) * .55, b = k * 4; P.push(-cx, 0, -cz, cx, 0, cz, cx, .5, cz, -cx, .5, -cz); U.push(0, 0, 1, 0, 1, 1, 0, 1); N.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0); I.push(b, b + 1, b + 2, b, b + 2, b + 3); }
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setIndex(I);
-  grass = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ map: t, alphaTest: .45, side: THREE.DoubleSide }), 5200); grass.frustumCulled = false; grass.count = 0; grassAt = null; scene.add(grass);
+  grass = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ map: t, alphaTest: .45, side: THREE.DoubleSide, color: M.wx.gc || 0xffffff }), 5200); grass.frustumCulled = false; grass.count = 0; grassAt = null; scene.add(grass);
 }
 const GD = new THREE.Object3D();
 function updateGrass() {
@@ -157,12 +167,21 @@ function addItem(id, def, n, x, y, z, extra) {
   const it = Object.assign({ id, def, n, pos: new V3(x, y, z) }, extra || {}); it.mesh = itemMesh(def); it.mesh.position.set(x, y + .12, z); it.mesh.rotation.y = (x * 7 + z * 3) % 6; it.mesh.visible = false; scene.add(it.mesh); items.set(id, it);
 }
 function removeItem(id, mine) { M.gone.add(id); const it = items.get(id); if (it) { scene.remove(it.mesh); items.delete(id); } if (mine && String(id)[0] !== 'L') { M.picked.push(id); if (M.picked.length > 250) M.picked.shift(); } }
-function spawnLoot(prefix, pos, list) { list.forEach((e, i) => { const a = i * 2.4, r = .6 + (i % 3) * .5, x = pos.x + Math.cos(a) * r, z = pos.z + Math.sin(a) * r; addItem(prefix + '_' + i, e[0], e[1], x, Math.max(groundAt(W, x, z, pos.y + .6), pos.y - .5), z); }); }
+function spawnLoot(prefix, pos, list) { if (/^[bd]/.test(prefix) && list.length) { const m = new THREE.Mesh(geo(.9, .5, .6), lam(0x4d5a3c)); m.position.set(pos.x, Math.max(groundAt(W, pos.x, pos.z, pos.y + .6), pos.y - .5) + .25, pos.z); scene.add(m); } list.forEach((e, i) => { const a = i * 2.4, r = .6 + (i % 3) * .5, x = pos.x + Math.cos(a) * r, z = pos.z + Math.sin(a) * r; addItem(prefix + '_' + i, e[0], e[1], x, Math.max(groundAt(W, x, z, pos.y + .6), pos.y - .5), z); }); }
 function dropLocal(def, n, extra) { const a = Math.random() * 6.28; addItem('L' + (M.lseq++), def, n, me.pos.x + Math.cos(a), me.pos.y, me.pos.z + Math.sin(a), extra); }
 
 // ---------- 매치 시작/종료 ----------
 // 탈것 세 가지: 승용차(무난), 버기(빠르고 약함), 트럭(느리고 튼튼함). 도로 위에서는 더 빨리 달린다.
-const VT = [{ n: '승용차', max: 25, acc: 14, turn: 1.5, hp: 100 }, { n: '버기', max: 31, acc: 19, turn: 1.9, hp: 65 }, { n: '트럭', max: 19, acc: 9, turn: 1.15, hp: 190 }];
+const VT = [{ n: '승용차', max: 25, acc: 14, turn: 1.5, hp: 100 }, { n: '버기', max: 31, acc: 19, turn: 1.9, hp: 65 }, { n: '트럭', max: 19, acc: 9, turn: 1.15, hp: 190 }, { n: '보트', max: 17, acc: 8, turn: 1.2, hp: 110, boat: 1 }];
+// 문: 누가 몇 번 여닫았는지를 각자 목록(M.myDoors)으로 알리고, 모든 목록에 홀수 번 들어 있으면 열린 문이다.
+const _dm = new THREE.Object3D();
+function doorMat(i) { const d = W.doors[i]; let x = d.x, z = d.z, ry = d.ax ? 0 : Math.PI / 2; if (d.open) { if (d.ax) { x -= .75; z += .75; } else { z -= .75; x += .75; } ry += Math.PI / 2; } _dm.position.set(x, d.y + 1.1, z); _dm.rotation.set(0, ry, 0); _dm.updateMatrix(); M.doorMesh.setMatrixAt(i, _dm.matrix); M.doorMesh.instanceMatrix.needsUpdate = true; }
+function recalcDoors() { const n = {}; for (const i of M.myDoors) n[i] = 1; for (const k in M.drBy) for (const i of M.drBy[k]) n[i] = (n[i] || 0) + 1; W.doors.forEach((d, i) => { const o = (n[i] & 1) === 1; if (!!d.open === o) return; d.open = o; const c = W.col[d.ci]; c[1] = o ? -999 : d.y; c[4] = o ? -999 : d.y + 2.2; doorMat(i); }); }
+function nearDoor(p, r) { let best = -1, bd = r * r; W.doors.forEach((d, i) => { const dy = p.y - d.y; if (dy < -1 || dy > 2) return; const q = (d.x - p.x) ** 2 + (d.z - p.z) ** 2; if (q < bd) { bd = q; best = i; } }); return best; }
+function toggleDoor(i) { const k = M.myDoors.indexOf(i); if (k >= 0) M.myDoors.splice(k, 1); else if (M.myDoors.length >= 120) return; else M.myDoors.push(i); recalcDoors(); const d = W.doors[i]; if (camera.position.distanceToSquared(_dm.position.set(d.x, d.y, d.z)) < 900) beep(d.open ? 190 : 130, .08, .05); pushPresence(true); }
+// 지도 표시 기둥: 내 표시는 노랑, 팀원 표시는 하늘색.
+function beam(key, mk, col) { let b = M.beams[key]; if (!mk) { if (b) b.visible = false; return; } if (!b) { b = M.beams[key] = new THREE.Mesh(new THREE.CylinderGeometry(.4, .4, 90, 6), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .4, depthWrite: false, fog: false })); scene.add(b); } b.visible = true; b.position.set(mk[0], Math.max(0, hAt(W, mk[0], mk[1])) + 45, mk[1]); }
+function setMark(x, z) { M.mark = M.mark && Math.hypot(M.mark[0] - x, M.mark[1] - z) < 40 ? null : [Math.round(x), Math.round(z)]; pushPresence(true); }
 function planePos(t, out) { const p = W.plane, k = clamp((t - T_PLANE) / p.dur, 0, 1); return (out || new V3()).set(p.sx + p.dx * p.len * k, p.alt, p.sz + p.dz * p.len * k); }
 function clearMatch() {
   if (scene) scene.traverse(o => { if (o.geometry && !Object.values(GEOS).includes(o.geometry)) o.geometry.dispose(); });
@@ -170,26 +189,30 @@ function clearMatch() {
 }
 function startMatch(o) {
   clearMatch();
-  M = { ts: o.ts || 1, tm: o.tm || [], teams: {}, team: null, smokes: [], areas: [], flashT: 0, mySmokes: [], id: o.id, seed: o.seed, nb: o.nb, df: o.df || 1, solo: !!o.solo, t0: now() - o.t, t: o.t, over: false, host: !!o.solo || S.admin, spect: S.admin && !o.solo && !S.hostPlay, hitSeq: 0, myHits: [], hostHits: [], lastSeq: {}, picked: [], gone: new Set(), kills: 0, total: 0, lseq: 0, botsSynced: false, drops: [], zone: null, mark: null };
+  M = { ts: o.ts || 1, tm: o.tm || [], teams: {}, team: null, smokes: [], areas: [], flashT: 0, mySmokes: [], id: o.id, seed: o.seed, nb: o.nb, df: o.df || 1, solo: !!o.solo, t0: now() - o.t, t: o.t, over: false, host: !!o.solo || S.admin, spect: S.admin && !o.solo && !S.hostPlay, hitSeq: 0, myHits: [], hostHits: [], lastSeq: {}, picked: [], gone: new Set(), kills: 0, total: 0, lseq: 0, botsSynced: false, drops: [], zone: null, mark: null, myDoors: [], drBy: {}, beams: {} };
   for (const e of M.tm) if (Array.isArray(e)) M.teams[e[0]] = e[1];
-  scene = new THREE.Scene(); scene.background = new THREE.Color(0xc6dcea); scene.fog = new THREE.Fog(0xcfe0ea, 320, 2000);
-  scene.add(new THREE.HemisphereLight(0xd6e8ff, 0x8a8068, 1.0)); sun = new THREE.DirectionalLight(0xfff0d0, 2.4); scene.add(sun, sun.target);
+  const wx = M.wx = pickWx(o.seed); SUN_DIR.set(wx.dir[0], wx.dir[1], wx.dir[2]).normalize();
+  scene = new THREE.Scene(); scene.background = new THREE.Color(wx.lo); scene.fog = new THREE.Fog(wx.fog, 320, 2000);
+  scene.add(new THREE.HemisphereLight(wx.hs || 0xd6e8ff, 0x8a8068, wx.hem)); sun = new THREE.DirectionalLight(wx.sc, wx.sun); scene.add(sun, sun.target);
   sun.castShadow = true; slowT = 0; const sc = sun.shadow.camera; sc.left = sc.bottom = -110; sc.right = sc.top = 110; sc.near = 1; sc.far = 700; sc.updateProjectionMatrix(); sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0004; sun.shadow.normalBias = .4;
-  addSky(); initGrass();
+  addSky(wx); initGrass();
+  if (wx.rain) { const n = Q.hi ? 700 : 350, a = new Float32Array(n * 6); for (let i = 0; i < n; i++) { const x = (Math.random() - .5) * 44, y = Math.random() * 60, z = (Math.random() - .5) * 44; a.set([x, y, z, x + .05, y - .7, z], i * 6); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); M.rain = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xcfd8e0, transparent: true, opacity: .45, fog: false })); M.rain.frustumCulled = false; scene.add(M.rain); }
   W = buildWorld(o.seed, scene); applyQ();
   for (const it of W.items) addItem(it.id, it.def, it.n, it.x, it.y, it.z);
   // 폭풍 벽, 수송기, 차량
   M.wall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 700, 96, 1, true), new THREE.MeshBasicMaterial({ color: 0xb45cff, transparent: true, opacity: .3, side: THREE.DoubleSide, depthWrite: false })); scene.add(M.wall);
   const pl = new THREE.Group(), pm = lam(0x56606b); for (const b of [[4.5, 4.5, 28, 0, 0, 0], [36, .6, 6, 0, .8, -2], [12, .5, 3.5, 0, 1, 12], [.5, 5, 4, 0, 3, 12]]) { const m = new THREE.Mesh(geo(b[0], b[1], b[2]), pm); m.position.set(b[3], b[4], b[5]); pl.add(m); }
   pl.rotation.y = Math.atan2(-W.plane.dx, -W.plane.dz); scene.add(pl); M.plane = pl;
-  W.vehSpots.forEach((s, i) => {
+  M.doorMesh = new THREE.InstancedMesh(geo(1.5, 2.2, .1), lam(0x7a5230), Math.max(1, W.doors.length)); M.doorMesh.frustumCulled = false; scene.add(M.doorMesh); W.doors.forEach((d, i) => doorMat(i));
+  W.vehSpots.concat(W.boatSpots.map(s => [s[0], s[1], 3])).forEach((s, i) => {
     const g = new THREE.Group(), c = [0xd2553f, 0x3f7fd2, 0xe0b23a, 0x5a9c5a][i % 4]; g.rotation.order = 'YXZ';
     const mk = (x, y, z, m, px, py, pz) => { const o = new THREE.Mesh(geo(x, y, z), m); o.position.set(px, py, pz); g.add(o); };
-    const kind = [0, 1, 0, 2][i % 4], vt = VT[kind], dk = lam(0x2a2e35), tire = lam(0x1c1c1c);
+    const kind = s[2] || [0, 1, 0, 2][i % 4], vt = VT[kind], dk = lam(0x2a2e35), tire = lam(0x1c1c1c);
     if (kind === 1) { mk(1.6, .35, 3.1, lam(c), 0, .62, 0); mk(1.5, .08, .08, dk, 0, 1.6, .5); for (const sx of [-.72, .72]) { mk(.08, 1, .08, dk, sx, 1.1, .5); mk(.08, .08, 1.3, dk, sx, 1.58, -.1); mk(.08, .9, .08, dk, sx, 1.15, -.75); } mk(.9, .3, .5, dk, 0, .9, .9); for (const wx of [-.95, .95]) for (const wz of [-1.05, 1.05]) mk(.4, .9, .9, tire, wx, .45, wz); }
     else if (kind === 2) { mk(2.2, .7, 5.2, lam(c), 0, .95, 0); mk(2.1, 1, 1.7, dk, 0, 1.8, -1.6); for (const sx of [-1.05, 1.05]) mk(.1, .7, 3.2, lam(c), sx, 1.65, 1); mk(2.2, .7, .1, lam(c), 0, 1.65, 2.55); for (const wx of [-1.15, 1.15]) for (const wz of [-1.7, 0, 1.7]) mk(.4, 1, 1, tire, wx, .5, wz); }
+    else if (kind === 3) { mk(2, .7, 4.4, lam(0xe9e4d8), 0, .35, .3); mk(1.5, .7, 1, lam(0xe9e4d8), 0, .35, -2.3); mk(2, .12, 4.4, lam(c), 0, .76, .3); mk(1.6, .5, .1, dk, 0, 1.05, -.9); mk(.5, .9, .5, dk, 0, .5, 2.7); mk(1.4, .3, .5, lam(0x8a6a44), 0, .75, 1.2); }
     else { mk(1.9, .6, 3.8, lam(c), 0, .75, 0); mk(1.7, .6, 1.8, dk, 0, 1.35, .3); for (const wx of [-1, 1]) for (const wz of [-1.2, 1.2]) mk(.35, .8, .8, tire, wx, .4, wz); }
-    const v = { id: i, pos: new V3(s[0], hAt(W, s[0], s[1]), s[1]), tpos: null, yaw: i * 1.7, speed: 0, driver: null, mesh: g, fuel: 35 + 65 * hash2(i, 21, o.seed), dmgMine: 0, dmgBy: {}, hp: vt.hp, vt, dead: false }; g.position.copy(v.pos); g.rotation.y = v.yaw; g.traverse(q => { q.castShadow = true; }); scene.add(g); vehicles.push(v);
+    const v = { id: i, pos: new V3(s[0], kind === 3 ? -.25 : hAt(W, s[0], s[1]), s[1]), tpos: null, yaw: i * 1.7, speed: 0, driver: null, mesh: g, fuel: 35 + 65 * hash2(i, 21, o.seed), dmgMine: 0, dmgBy: {}, hp: vt.hp, vt, dead: false }; g.position.copy(v.pos); g.rotation.y = v.yaw; g.traverse(q => { q.castShadow = true; }); scene.add(g); vehicles.push(v);
   });
   M.dropMesh = W.drops.map(() => { const g = new THREE.Group(); const b = new THREE.Mesh(geo(1.6, 1.4, 1.6), lam(0xd43b3b)); b.position.y = .7; g.add(b); const s = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, 120, 6), new THREE.MeshBasicMaterial({ color: 0xff4040, transparent: true, opacity: .35, depthWrite: false })); s.position.y = 60; g.add(s); g.visible = false; scene.add(g); return g; });
   if (!M.spect) {
@@ -199,7 +222,7 @@ function startMatch(o) {
   if (M.host) spawnBots(o.nb);
   if (S.room && !M.solo) for (const p of S.peers) syncPeer(p);
   show('lobby', false); show('result', false); show('hud', !M.spect); show('admin', M.spect); show('spechud', false); show('mini', true); show('topbar', true);
-  center(M.spect ? '관전 모드: 왼쪽 목록에서 학생을 선택하세요' : '수송기 탑승 완료', 4); pushPresence(true);
+  center((M.spect ? '관전 모드: 왼쪽 목록에서 학생을 선택하세요' : '수송기 탑승 완료') + ' · 날씨: ' + wx.n, 4); pushPresence(true);
 }
 function backToLobby() { if (document.pointerLockElement) document.exitPointerLock(); clearMatch(); M = null; invOpen = mapOpen = false; document.body.classList.remove('play', 'ing'); S.play = S.ing = false; for (const id of ['hud', 'admin', 'result', 'inv', 'bigmap', 'spechud', 'mini', 'topbar', 'scope', 'zonefx', 'clickhint']) show(id, false); show('lobby', true); renderLobby(); pushPresence(true); }
 
@@ -239,7 +262,7 @@ function botThink(b) {
   let best = null, bd = 1e9;
   for (const c of M.targets) {
     if (c === b || !c.alive || (c.state !== 'ground' && c.state !== 'veh') || (M.ts > 1 && teamOf(c) === teamOf(b))) continue;
-    const d = b.pos.distanceTo(c.pos), range = c.kind === 'bot' ? 38 : c.prone ? 60 : c.crouch ? 90 : 125;
+    const d = b.pos.distanceTo(c.pos), range = (c.kind === 'bot' ? 38 : c.prone ? 60 : c.crouch ? 90 : 125) * M.wx.vis;
     if (d < range && d < bd) { bd = d; best = c; }
   }
   if (best && !losClear(eyeOf(b), eyeOf(best))) best = null;
@@ -272,7 +295,7 @@ function updateBots(dt) {
     }
     if (b.detour > 0) { b.detour -= dt; mx = b.dvx; mz = b.dvz; }
     b.pos.x = clamp(b.pos.x + mx * dt, -1580, 1580); b.pos.z = clamp(b.pos.z + mz * dt, -1580, 1580);
-    if (resolveXZ(W, b.pos, .4, 1.7)) { b.stuck += dt; if (b.stuck > .7) { b.stuck = 0; b.detour = 1.2; const a2 = Math.random() * 6.283; b.dvx = Math.cos(a2) * 4; b.dvz = Math.sin(a2) * 4; } } else b.stuck = Math.max(0, b.stuck - dt * .5);
+    if (resolveXZ(W, b.pos, .4, 1.7)) { b.stuck += dt; if (b.stuck > .7) { const di = nearDoor(b.pos, 3); if (di >= 0 && !W.doors[di].open) toggleDoor(di); b.stuck = 0; b.detour = 1.2; const a2 = Math.random() * 6.283; b.dvx = Math.cos(a2) * 4; b.dvz = Math.sin(a2) * 4; } } else b.stuck = Math.max(0, b.stuck - dt * .5);
     b.pos.y = Math.max(groundAt(W, b.pos.x, b.pos.z, b.pos.y + .4), -1.3);
     b.spd = Math.hypot(b.pos.x - ox, b.pos.z - oz) / dt;
     const z = M.zone; if (Math.hypot(b.pos.x - z.x, b.pos.z - z.z) > z.r) { b.hp -= z.dmg * dt; if (b.hp <= 0) { killBot(b, null, null, -1); continue; } }
@@ -313,10 +336,10 @@ const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
 const STC = { plane: 1, fall: 2, chute: 3, ground: 4, veh: 5, dead: 6, down: 7 }, STN = [, 'plane', 'fall', 'chute', 'ground', 'veh', 'dead', 'down'];
 function pushPresence(force) {
   if (!S.room) return; const t = now(); if (!force && t - (pushPresence.t || 0) < .1) return; pushPresence.t = t;
-  let p; const clr = { p: null, a: null, s: null, c: null, w: null, hp: null, k: null, f: null, ft: null, h: null, pk: null, v: null, d: null, z: null, g: null, bots: null, bh: null, pm: null, pg: null, kd: null, rv: null, sm: null, vd: null };
+  let p; const clr = { p: null, a: null, s: null, c: null, w: null, hp: null, k: null, f: null, ft: null, h: null, pk: null, v: null, d: null, z: null, g: null, bots: null, bh: null, pm: null, pg: null, kd: null, rv: null, sm: null, vd: null, dr: null, mk: null };
   const pm = S.admin ? S.peers.filter(q => S.ping[q.peer] != null).slice(0, 60).map(q => [q.peer, S.ping[q.peer]]) : null;
-  if (M && !M.solo && M.spect) p = Object.assign(clr, { n: '관리자', r: 'a', m: M.id, bots: bots.map(b => [r1(b.pos.x), r1(b.pos.y), r1(b.pos.z), r1(b.yaw), b.alive ? STC[b.state] + (b.crouch ? 8 : 0) : 0, b.wIdx, b.fseq % 1000, b.kills | 0]), bh: M.hostHits, follow: spec.target && actors.has(spec.target) ? { of: spec.target } : { none: 1 }, pm });
-  else if (M && !M.solo && me) p = { n: S.name, r: 'p', m: M.id, p: [r1(me.pos.x), r1(me.pos.y), r1(me.pos.z)], a: [r2(me.yaw), r2(me.pitch)], s: STC[me.state], c: me.prone ? 2 : me.crouch ? 1 : 0, w: me.wIdx, hp: Math.ceil(me.hp), k: M.kills, f: me.shotSeq, ft: me.lastShot, h: M.myHits, pk: M.picked, v: me.veh ? [me.veh.id, r1(me.veh.pos.x), r1(me.veh.pos.y), r1(me.veh.pos.z), r2(me.veh.yaw)] : null, d: me.death, z: Math.round(camera.fov), g: me.gear, bots: null, bh: null, pg: S.pg || null, kd: me.state === 'down' ? me.downBy : null, rv: me.rv || null, sm: M.mySmokes, vd: vehicles.filter(v => v.dmgMine > 0).map(v => [v.id, Math.round(v.dmgMine)]) };
+  if (M && !M.solo && M.spect) p = Object.assign(clr, { n: '관리자', r: 'a', m: M.id, bots: bots.map(b => [r1(b.pos.x), r1(b.pos.y), r1(b.pos.z), r1(b.yaw), b.alive ? STC[b.state] + (b.crouch ? 8 : 0) : 0, b.wIdx, b.fseq % 1000, b.kills | 0]), bh: M.hostHits, dr: M.myDoors, follow: spec.target && actors.has(spec.target) ? { of: spec.target } : { none: 1 }, pm });
+  else if (M && !M.solo && me) p = { n: S.name, r: 'p', m: M.id, p: [r1(me.pos.x), r1(me.pos.y), r1(me.pos.z)], a: [r2(me.yaw), r2(me.pitch)], s: STC[me.state], c: me.prone ? 2 : me.crouch ? 1 : 0, w: me.wIdx, hp: Math.ceil(me.hp), k: M.kills, f: me.shotSeq, ft: me.lastShot, h: M.myHits, pk: M.picked, v: me.veh ? [me.veh.id, r1(me.veh.pos.x), r1(me.veh.pos.y), r1(me.veh.pos.z), r2(me.veh.yaw)] : null, d: me.death, z: Math.round(camera.fov), g: me.gear, bots: null, bh: null, pg: S.pg || null, kd: me.state === 'down' ? me.downBy : null, rv: me.rv || null, sm: M.mySmokes, dr: M.myDoors, mk: M.mark, vd: vehicles.filter(v => v.dmgMine > 0).map(v => [v.id, Math.round(v.dmgMine)]) };
   else p = Object.assign(clr, { n: S.admin && !S.hostPlay ? '관리자' : S.name, r: S.admin && !S.hostPlay ? 'a' : S.joined ? 'p' : '-', m: 0, solo: M && M.solo ? 1 : 0, pm, pg: S.admin ? null : S.pg || null });
   if (M && !M.solo && M.host && !M.spect && me) Object.assign(p, { bots: bots.map(b => [r1(b.pos.x), r1(b.pos.y), r1(b.pos.z), r1(b.yaw), b.alive ? STC[b.state] + (b.crouch ? 8 : 0) : 0, b.wIdx, b.fseq % 1000, b.kills | 0]), bh: M.hostHits, pm }); // 연습 방 방장은 직접 뛰면서 봇도 돌린다
   S.room.presence(p).catch(() => { });
@@ -324,6 +347,7 @@ function pushPresence(force) {
 function syncPeer(peer) {
   if (peer.sameTab || peer.kind !== 'viewer' || !M || M.solo) return;
   const pr = peer.presence || {}, id = peer.peer;
+  if (pr.m === M.id && Array.isArray(pr.dr)) { const l = pr.dr.filter(i => W.doors[i]).slice(0, 120); if (String(l) !== String(M.drBy[id] || '')) { M.drBy[id] = l; recalcDoors(); } }
   if (pr.m === M.id && id === S.hostPeer && !M.host) { if (Array.isArray(pr.bots)) syncHostBots(pr.bots); if (Array.isArray(pr.bh)) applyHits(pr.bh, 'H', null); if (pr.r === 'a') return; }
   let a = actors.get(id);
   if (pr.r !== 'p' || pr.m !== M.id || !Array.isArray(pr.p)) { if (a) dropPeer(id); return; }
@@ -332,7 +356,7 @@ function syncPeer(peer) {
     if (M.spect || (M.ts > 1 && teamOf(a) === M.team)) a.model.add(a.tag = nameTag(a.name)); scene.add(a.model); actors.set(id, a);
   }
   a.tpos.set(+pr.p[0] || 0, +pr.p[1] || 0, +pr.p[2] || 0); if (Array.isArray(pr.a)) { a.tyaw = +pr.a[0] || 0; a.pitch = +pr.a[1] || 0; }
-  const st = STN[pr.s] || 'ground'; a.crouch = pr.c === 1; a.prone = pr.c === 2 || st === 'down'; a.rv = Array.isArray(pr.rv) ? pr.rv : null; a.wIdx = ITEMS[pr.w] ? pr.w : -1; { const nh = +pr.hp || 0; if (nh <= a.hp - 5 && st !== 'dead') noteHit(a); a.hp = nh; } a.kills = +pr.k || 0; a.fov = clamp(+pr.z || BASE_FOV, 8, 90); if (Array.isArray(pr.g)) a.gear = pr.g;
+  const st = STN[pr.s] || 'ground'; a.crouch = pr.c === 1; a.prone = pr.c === 2 || st === 'down'; a.rv = Array.isArray(pr.rv) ? pr.rv : null; a.wIdx = ITEMS[pr.w] ? pr.w : -1; { const nh = +pr.hp || 0; if (nh <= a.hp - 5 && st !== 'dead') noteHit(a); a.hp = nh; } a.kills = +pr.k || 0; a.mk = Array.isArray(pr.mk) ? [+pr.mk[0] || 0, +pr.mk[1] || 0] : null; a.fov = clamp(+pr.z || BASE_FOV, 8, 90); if (Array.isArray(pr.g)) a.gear = pr.g;
   if (typeof pr.f === 'number' && pr.f !== a.fseq) { a.fseq = pr.f; if (Array.isArray(pr.ft) && a.alive) { tracer(eyeOf(a), new V3(pr.ft[0], pr.ft[1], pr.ft[2])); shotSound(a.pos, ITEMS[a.wIdx]); if (M.host) alertBots(a, 140); } }
   if (st === 'dead' && a.alive) {
     a.alive = false; a.model.visible = false; const d = pr.d || {}; feed(d.bn ? String(d.bn).slice(0, 14) : null, a.name, String(d.w || '').slice(0, 20)); if (me && d.by === me.id) gotKill();
@@ -637,6 +661,7 @@ function interact() {
   if (me.state === 'veh') { if (Math.abs(me.veh.speed) > 12) { toast('속도를 줄여야 내릴 수 있습니다'); return; } const v = me.veh; me.pos.x += Math.cos(v.yaw) * 2.2; me.pos.z -= Math.sin(v.yaw) * 2.2; me.pos.y = hAt(W, me.pos.x, me.pos.z) + .2; v.driver = null; v.speed = 0; me.veh = null; me.state = 'ground'; me.onGround = false; return; }
   if (me.state !== 'ground' || downedMate()) return;
   const near = nearItems(); if (near.length) { pickup(near[0]); return; }
+  const di = nearDoor(me.pos, 2.1); if (di >= 0) { toggleDoor(di); return; }
   for (const v of vehicles) if (!v.driver && !v.dead && v.pos.distanceTo(me.pos) < 4.5) { v.driver = me.id; v.tpos = null; me.veh = v; me.state = 'veh'; me.ads = false; me.heal = null; me.reloadT = 0; return; }
 }
 // 비행기가 마지막으로 땅 위를 지나는 시각: 그때까지 안 내리면 자동으로 내린다.
@@ -658,11 +683,11 @@ function updateMe(dt) {
     const g = Math.max(groundAt(W, p.x, p.z, p.y), -1.3); if (!ch && p.y - g < 100) me.state = 'chute';
     if (p.y <= g) { p.y = g; me.state = 'ground'; me.onGround = true; me.vel.set(0, 0, 0); }
   } else if (me.state === 'veh') {
-    const v = me.veh, ff = v.fuel > 0 ? f : 0; let acc = ff > 0 ? v.vt.acc : ff < 0 ? -12 : -Math.sign(v.speed) * 5; v.speed = clamp(v.speed + acc * dt, -9, hAt(W, v.pos.x, v.pos.z) < -.6 ? 3 : v.vt.max * (W.noGrass(v.pos.x, v.pos.z) ? 1.15 : 1)); if (!ff && Math.abs(v.speed) < .3) v.speed = 0;
+    const v = me.veh, ff = v.fuel > 0 ? f : 0; let acc = ff > 0 ? v.vt.acc : ff < 0 ? -12 : -Math.sign(v.speed) * 5; v.speed = clamp(v.speed + acc * dt, -9, v.vt.boat ? v.vt.max : hAt(W, v.pos.x, v.pos.z) < -.6 ? 3 : v.vt.max * (W.noGrass(v.pos.x, v.pos.z) ? 1.15 : 1)); if (!ff && Math.abs(v.speed) < .3) v.speed = 0;
     v.fuel = Math.max(0, v.fuel - Math.abs(v.speed) * dt * .035); // shortcut: 연료는 접속자마다 따로 센다, 차량을 여럿이 번갈아 타는 일이 중요해지면 동기화할 것
     v.yaw -= r * v.vt.turn * dt * clamp(v.speed / 7, -1, 1); const q = new V3(v.pos.x - Math.sin(v.yaw) * v.speed * dt, v.pos.y, v.pos.z - Math.cos(v.yaw) * v.speed * dt), bx = q.x, bz = q.z;
     if (resolveXZ(W, q, 1.3, 1.6) && Math.hypot(q.x - bx, q.z - bz) > .02) { if (Math.abs(v.speed) > 14) { v.dmgMine += (Math.abs(v.speed) - 14) * 3; hurtMe((Math.abs(v.speed) - 14) * 2, false, me.id, null, '충돌', null); } v.speed *= -.25; }
-    q.x = clamp(q.x, -1585, 1585); q.z = clamp(q.z, -1585, 1585); q.y = Math.max(hAt(W, q.x, q.z), -1); v.pos.copy(q); if (me.alive) p.copy(q);
+    q.x = clamp(q.x, -1585, 1585); q.z = clamp(q.z, -1585, 1585); if (v.vt.boat) { if (hAt(W, q.x, q.z) > -.55) { q.x = v.pos.x; q.z = v.pos.z; v.speed *= -.2; } q.y = -.25; } else q.y = Math.max(hAt(W, q.x, q.z), -1); v.pos.copy(q); if (me.alive) p.copy(q);
     if (Math.abs(v.speed) > 8) { const t = now(); for (const a of M.targets) if (a !== me && a.alive && a.state === 'ground' && a.pos.distanceTo(q) < 2.2 && t - (a.ranT || 0) > .8) { a.ranT = t; registerHit(a, Math.abs(v.speed) * 3.5, false, -2); } }
   } else if (me.state === 'down') { // 기절: 기어갈 수만 있고, 출혈로 체력이 줄어든다. 쓰러질 때마다 더 빨리 줄어든다.
     const n = Math.hypot(f, r) || 1; p.x = clamp(p.x + (fx_ * f + rx * r) / n * .9 * dt, -1590, 1590); p.z = clamp(p.z + (fz * f + rz * r) / n * .9 * dt, -1590, 1590); resolveXZ(W, p, .38, .6); p.y = Math.max(groundAt(W, p.x, p.z, p.y + .3), -1.3);
@@ -685,7 +710,8 @@ function updateMe(dt) {
   if (M.outside && me.alive) { me.hp -= z.dmg * dt; if (me.hp <= 0) dieMe(null, null, '폭풍'); }
   const w = me.alive && me.state !== 'down' ? curW() : null; me.wIdx = w ? w.d : -1; me.gear = [me.helm ? me.helm.lvl : 0, me.vest ? me.vest.lvl : 0, me.pack];
 }
-function zoomOf() { const w = curW(); if (!w || !me.ads) return 1; const d = ITEMS[w.d]; return w.atts.scope != null ? ITEMS[w.atts.scope].zoom : d.zoom || 1.3; }
+const zoomLv = z => z >= 8 ? [8, 4, 2] : z >= 6 ? [6, 3] : z >= 3 ? [3, 1.5] : [z];
+function zoomOf() { const w = curW(); if (!w || !me.ads) return 1; const d = ITEMS[w.d]; if (w.atts.scope == null) return d.zoom || 1.3; const l = zoomLv(ITEMS[w.atts.scope].zoom); return l[(w.zi || 0) % l.length]; }
 
 function watchList() { return [...actors.values(), ...bots].filter(a => a.alive).sort((a, b) => (teamOf(b) === M.team) - (teamOf(a) === M.team)); }
 function watchTarget() { let a = actorById(M.watch); if (!a || a === me || !a.alive) { a = watchList()[0]; M.watch = a ? a.id : null; } return a; }
@@ -732,11 +758,11 @@ function frame() {
   if (me && me.alive) { animHuman(me, dt, me.state === 'ground' ? Math.hypot(me.vel.x, me.vel.z) : 0); if (me.punchT > 0) me.model.userData.aR.rotation.x = 1.5; if (me.state === 'veh') me.model.position.y += .4; }
   for (const v of vehicles) {
     if (!v.dead) { let h = v.vt.hp - v.dmgMine; for (const k in v.dmgBy) h -= v.dmgBy[k]; v.hp = h; if (h <= 0) { v.dead = true; v.speed = 0; boomFx(new V3(v.pos.x, v.pos.y + 1, v.pos.z)); v.mesh.traverse(q => { if (q.material) q.material = lam(0x1a1a1a); }); if (me && me.veh === v) { me.veh = null; v.driver = null; me.state = 'ground'; me.onGround = false; hurtMe(150, false, null, null, '차량 폭발', null); } } }
-    if (v.tpos && v.driver && (!me || me.veh !== v)) { v.pos.lerp(v.tpos, k); let d = v.tyaw - v.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); v.yaw += d * k; } v.mesh.position.copy(v.pos); v.mesh.rotation.y = v.yaw; const s = Math.sin(v.yaw), c = Math.cos(v.yaw); v.mesh.rotation.x = Math.atan2(hAt(W, v.pos.x - s * 1.5, v.pos.z - c * 1.5) - hAt(W, v.pos.x + s * 1.5, v.pos.z + c * 1.5), 3); }
+    if (v.tpos && v.driver && (!me || me.veh !== v)) { v.pos.lerp(v.tpos, k); let d = v.tyaw - v.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); v.yaw += d * k; } v.mesh.position.copy(v.pos); v.mesh.rotation.y = v.yaw; const s = Math.sin(v.yaw), c = Math.cos(v.yaw); v.mesh.rotation.x = v.vt.boat ? Math.sin(M.t * 1.7 + v.id) * .03 : Math.atan2(hAt(W, v.pos.x - s * 1.5, v.pos.z - c * 1.5) - hAt(W, v.pos.x + s * 1.5, v.pos.z + c * 1.5), 3); }
   // 수송기, 폭풍 벽, 보급
   planePos(M.t, M.plane.position); M.plane.visible = M.t < T_PLANE + W.plane.dur + 6; if (M.t > T_PLANE + W.plane.dur) M.plane.position.addScaledVector(new V3(W.plane.dx, 0, W.plane.dz), (M.t - T_PLANE - W.plane.dur) * 70);
   const z = M.zone; M.wall.position.set(z.x, 100, z.z); M.wall.scale.set(Math.max(z.r, .1), 1, Math.max(z.r, .1)); M.wall.visible = z.r > 1;
-  W.drops.forEach((d, i) => { if (M.t < d.t) return; const g = M.dropMesh[i], y = Math.max(d.y, d.y + 260 - (M.t - d.t) * 9); g.visible = true; g.position.set(d.x, y, d.z); if (!M.drops[i]) { M.drops[i] = true; center('보급품 투하! 지도에서 빨간 표시를 확인하세요', 4); } if (y <= d.y && M.drops[i] !== 2) { M.drops[i] = 2; spawnLoot('a' + i, new V3(d.x + 1.8, d.y, d.z), i % 2 ? [[IDX.titan, 1], [IDX.a762, 40], [IDX.vest3, 250], [IDX.helm3, 230], [IDX.x6, 1], [IDX.medkit, 2], [IDX.pill, 2], [IDX.pack3, 1]] : [[IDX.volk, 1], [IDX.a762, 90], [IDX.vest3, 250], [IDX.helm3, 230], [IDX.x3, 1], [IDX.comp, 1], [IDX.extmag, 1], [IDX.adren, 2], [IDX.signal, 1], [IDX.fire, 2]]); } });
+  W.drops.forEach((d, i) => { if (M.t < d.t) return; const g = M.dropMesh[i], y = Math.max(d.y, d.y + 260 - (M.t - d.t) * 9); g.visible = true; g.position.set(d.x, y, d.z); if (!M.drops[i]) { M.drops[i] = true; center('보급품 투하! 지도에서 빨간 표시를 확인하세요', 4); } if (y <= d.y && M.drops[i] !== 2) { M.drops[i] = 2; spawnLoot('a' + i, new V3(d.x + 1.8, d.y, d.z), i % 2 ? [[IDX.titan, 1], [IDX.a762, 40], [IDX.vest3, 250], [IDX.helm3, 230], [IDX.x8, 1], [IDX.medkit, 2], [IDX.pill, 2], [IDX.pack3, 1]] : [[IDX.volk, 1], [IDX.a762, 90], [IDX.vest3, 250], [IDX.helm3, 230], [IDX.x3, 1], [IDX.comp, 1], [IDX.extmag, 1], [IDX.adren, 2], [IDX.signal, 1], [IDX.fire, 2]]); } });
   bombard(); updateAreas(dt);
   for (let i = M.smokes.length - 1; i >= 0; i--) { const q = M.smokes[i], age = M.t - q.t0; if (age > 20) { scene.remove(q.m); M.smokes.splice(i, 1); continue; } q.m.scale.setScalar(Math.max(.01, Math.min(1, age / 2) * (age > 17 ? (20 - age) / 3 : 1))); }
   // 효과
@@ -756,13 +782,13 @@ function frame() {
   const hint = play && !locked && (M.spect ? !spec.target : me.alive) ? (S.noLock ? '마우스 고정이 막혀 있습니다 · P를 눌러 전체 화면으로 하세요 · 화면 끝에 커서를 대면 계속 돕니다' : '화면을 클릭하면 조작이 시작됩니다 · P 전체 화면') : ''; setText('clickhint', hint); show('clickhint', !!hint);
   if (S.noLock && !locked && play && S.mx != null) { const o = M.spect ? spec : me, ex = S.mx < .07 ? S.mx / .07 - 1 : S.mx > .93 ? (S.mx - .93) / .07 : 0, ey = S.my < .07 ? S.my / .07 - 1 : S.my > .93 ? (S.my - .93) / .07 : 0; o.yaw -= ex * 2.4 * dt; o.pitch = clamp(o.pitch - ey * 1.6 * dt, -1.5, 1.5); }
   updateCamera(dt);
-  if (frame.n % 12 === 5) { for (const a of actors.values()) if (!a.alive && a.deadT == null) a.deadT = M.t; for (const b of bots) if (b && !b.alive && b.deadT == null) b.deadT = M.t; if (frame.n % 60 === 5 && !$('result').hidden) drawBoard(); }
+  if (frame.n % 12 === 5) { beam('me', M.mark, 0xffd23a); if (M.ts > 1 && !M.spect) for (const a of actors.values()) if (teamOf(a) === M.team) beam(a.id, a.mk, 0x6fd6ff); for (const a of actors.values()) if (!a.alive && a.deadT == null) a.deadT = M.t; for (const b of bots) if (b && !b.alive && b.deadT == null) b.deadT = M.t; if (frame.n % 60 === 5 && !$('result').hidden) drawBoard(); }
   if ((frame.n = (frame.n || 0) + 1) % 12 === 0) { const c = camera.position; for (const it of items.values()) { const d2 = it.pos.distanceToSquared(c); it.mesh.visible = d2 < 14400; if (d2 < 64) { if (!it.label) it.mesh.add(it.label = itemLabel(it.def)); it.label.visible = true; } else if (it.label) it.label.visible = false; } }
   const ac = aliveCount(); if (ac > M.total) M.total = ac;
   if (me && !M.won && M.t > 75 && M.total > 1 && (M.host || M.nb === 0 || M.botsSynced)) { const tl = new Set(); for (const a of M.targets) if (a.alive) tl.add(teamOf(a)); if (tl.size === 1 && tl.has(M.team)) { M.won = true; if (me.alive) { if (me.state === 'down') { me.state = 'ground'; me.hp = 10; } endScreen(true, 1, ''); beep(660, .3, .1); setTimeout(() => beep(990, .5, .1), 250); } else center('우리 팀이 우승했습니다!', 10); } }
   drawHud(dt, ac); if (frame.n % 3 === 0) drawMini(); if (mapOpen && frame.n % 6 === 0) drawBig(); if (M.spect && frame.n % 20 === 0) drawAdmin(ac);
   // 그림자는 카메라 주변만 그린다. 느린 기기에서는 자동으로 끈다.
-  sky.position.copy(camera.position); sun.target.position.copy(camera.position); sun.position.copy(camera.position).addScaledVector(SUN_DIR, 300);
+  sky.position.copy(camera.position); if (M.rain) M.rain.position.set(camera.position.x, camera.position.y - 15 - (M.t * 26) % 30, camera.position.z); sun.target.position.copy(camera.position); sun.position.copy(camera.position).addScaledVector(SUN_DIR, 300);
   slowT = dt > .04 ? slowT + dt : Math.max(0, slowT - dt);
   if (slowT > 4) { if (Q.hi && !Q.manual) setQ(false); else if (!Q.hi && Q.pr > .7) { Q.pr = .7; slowT = 0; applyQ(); } }
   updateGrass(); if (Q.hi) W.waterTex.offset.set(M.t * .004, M.t * .0025);
@@ -783,10 +809,10 @@ function drawHud(dt, ac) {
   let pr = '';
   if (me.state === 'plane') pr = M.t > T_PLANE + 1 ? 'F 낙하' : ''; else if (me.state === 'fall') pr = 'F 낙하산 펼치기'; else if (me.state === 'veh') pr = me.veh.vt.n + ' · F 내리기 · ' + Math.round(Math.abs(me.veh.speed) * 3.6) + ' km/h · 연료 ' + Math.ceil(me.veh.fuel) + '% · 내구 ' + Math.max(0, Math.ceil(me.veh.hp / me.veh.vt.hp * 100)) + '%' + (me.veh.fuel <= 0 ? '\n연료가 떨어졌습니다' : '');
   else if (me.state === 'down') pr = '기절 상태입니다 · WASD로 기어서 팀원에게 가세요';
-  else if (me.state === 'ground') { const near = nearItems(); if (downedMate()) pr = 'F 길게 눌러 팀원 소생'; else if (near.length) pr = near.slice(0, 4).map((it, i) => (i ? '   ' : 'F ') + ITEMS[it.def].name + (it.n > 1 && !/vest|helm/.test(ITEMS[it.def].cat) ? ' ×' + it.n : '')).join('\n'); else if (vehicles.some(v => !v.driver && !v.dead && v.pos.distanceTo(me.pos) < 4.5)) pr = 'F 차량 탑승'; }
+  else if (me.state === 'ground') { const near = nearItems(); if (downedMate()) pr = 'F 길게 눌러 팀원 소생'; else if (near.length) pr = near.slice(0, 4).map((it, i) => (i ? '   ' : 'F ') + ITEMS[it.def].name + (it.n > 1 && !/vest|helm/.test(ITEMS[it.def].cat) ? ' ×' + it.n : '')).join('\n'); else { const di = nearDoor(me.pos, 2.1); if (di >= 0) pr = W.doors[di].open ? 'F 문 닫기' : 'F 문 열기'; else { const v = vehicles.find(v => !v.driver && !v.dead && v.pos.distanceTo(me.pos) < 4.5); if (v) pr = 'F ' + v.vt.n + ' 탑승'; } } }
   if (!me.alive) { const a = watchTarget(); pr = a ? '관전 중: ' + a.name + '   (← → 로 전환)' : ''; }
   setText('prompt', pr); show('zonefx', !!M.outside); show('cross', me.alive && !(me.ads && zoomOf() >= 3));
-  const hd = ((-me.yaw * 180 / Math.PI) % 360 + 360) % 360; setText('compass', ['북', '북동', '동', '남동', '남', '남서', '서', '북서'][Math.round(hd / 45) % 8] + ' ' + Math.round(hd) + '°');
+  const hd = ((-me.yaw * 180 / Math.PI) % 360 + 360) % 360; setText('compass', ['북', '북동', '동', '남동', '남', '남서', '서', '북서'][Math.round(hd / 45) % 8] + ' ' + Math.round(hd) + '°' + (M.mark ? ' · 표시 ' + Math.round(Math.hypot(M.mark[0] - me.pos.x, M.mark[1] - me.pos.z)) + ' m' : ''));
   if (M.dmgT > 0) { M.dmgT -= dt; $('dmgdir').style.opacity = Math.min(1, M.dmgT); $('dmgdir').style.transform = 'translate(-50%,-50%) rotate(' + ((me.yaw - M.dmgDir) * 180 / Math.PI) + 'deg)'; } else $('dmgdir').style.opacity = 0;
 }
 function mapDraw(x, cx, cz, span, size, big) {
@@ -799,6 +825,7 @@ function mapDraw(x, cx, cz, span, size, big) {
   W.drops.forEach((d, i) => { if (M.drops[i]) { x.fillStyle = '#ff4040'; x.fillRect(tx(d.x) - 4, tz(d.z) - 4, 8, 8); } });
   if (M.bz) { x.fillStyle = 'rgba(229,72,77,.3)'; x.strokeStyle = '#e5484d'; x.lineWidth = 2; x.beginPath(); x.arc(tx(M.bz.x), tz(M.bz.z), BZ_R * sc, 0, 7); x.fill(); x.stroke(); }
   if (M.mark) { x.fillStyle = '#ffd23a'; x.beginPath(); x.arc(tx(M.mark[0]), tz(M.mark[1]), 5, 0, 7); x.fill(); }
+  if (!M.spect && M.ts > 1) { x.font = '11px sans-serif'; x.textAlign = 'left'; for (const a of actors.values()) if (a.mk && teamOf(a) === M.team) { x.fillStyle = '#6fd6ff'; x.beginPath(); x.arc(tx(a.mk[0]), tz(a.mk[1]), 5, 0, 7); x.fill(); if (big) x.fillText(a.name, tx(a.mk[0]) + 7, tz(a.mk[1]) + 4); } }
   if (big) { x.font = '600 13px sans-serif'; x.textAlign = 'center'; x.lineWidth = 3; for (const t of W.towns.concat(W.marks)) { x.strokeStyle = 'rgba(0,0,0,.7)'; x.strokeText(t.name, tx(t.x), tz(t.z) - 8); x.fillStyle = '#fff'; x.fillText(t.name, tx(t.x), tz(t.z) - 8); } }
   if (M.spect) { x.font = '12px sans-serif'; x.textAlign = 'left'; for (const a of actors.values()) if (a.alive) { x.fillStyle = a.id === spec.target ? '#ffd23a' : '#ff6b4a'; x.beginPath(); x.arc(tx(a.pos.x), tz(a.pos.z), 4, 0, 7); x.fill(); if (big) { x.fillStyle = '#fff'; x.fillText(a.name, tx(a.pos.x) + 6, tz(a.pos.z) + 4); } } x.fillStyle = '#b9c0c7'; for (const b of bots) if (b.alive) x.fillRect(tx(b.pos.x) - 2, tz(b.pos.z) - 2, 4, 4); }
   if (!M.spect && M.ts > 1) { x.fillStyle = '#4ade80'; for (const a of actors.values()) if (a.alive && teamOf(a) === M.team) { x.beginPath(); x.arc(tx(a.pos.x), tz(a.pos.z), 4, 0, 7); x.fill(); } }
@@ -875,6 +902,8 @@ function initInput() {
       case 'KeyB': { const w = curW(); if (w && ITEMS[w.d].auto) { w.single = !w.single; toast(w.single ? '단발 모드' : '연사 모드'); } break; }
       case 'KeyF': interact(); break; case 'KeyR': startReload(); break; case 'KeyG': case 'Digit4': throwNade(IDX.frag); break; case 'KeyT': throwNade(IDX.smoke); break; case 'KeyY': throwNade(IDX.fire); break; case 'KeyU': throwNade(IDX.flash); break;
       case 'Equal': S.auto = !S.auto; toast(S.auto ? '자동 달리기 켬' : '자동 달리기 끔'); break; case 'KeyW': case 'KeyS': S.auto = false; break; case 'KeyX': setCur(-1); break;
+      case 'KeyN': { const w = curW(); if (w && w.atts.scope != null) { const l = zoomLv(ITEMS[w.atts.scope].zoom); w.zi = ((w.zi || 0) + 1) % l.length; toast(l.length > 1 ? '배율 ' + l[w.zi] + '배' : '이 조준경은 배율이 하나입니다'); } else toast('조준경이 없습니다'); break; }
+      case 'KeyV': { const d = camera.getWorldDirection(new V3()), t = rayWorld(W, camera.position, d, 700); if (t < 700) { M.mark = null; setMark(camera.position.x + d.x * t, camera.position.z + d.z * t); toast('조준한 곳에 표시했습니다'); } else toast('표시할 곳이 너무 멉니다'); break; }
       case 'Digit1': setCur(0); break; case 'Digit2': setCur(1); break; case 'Digit3': setCur(2); break;
       case 'Digit5': startHeal(IDX.bandage); break; case 'Digit6': startHeal(IDX.aid); break; case 'Digit7': startHeal(IDX.medkit); break; case 'Digit8': startHeal(IDX.drink); break; case 'Digit9': startHeal(IDX.pill); break;
       case 'Space': e.preventDefault(); me.prone = false; break;
@@ -882,7 +911,7 @@ function initInput() {
   });
   addEventListener('keyup', e => { keys[e.code] = false; });
   addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseL = false; });
-  $('bigc').addEventListener('click', e => { if (!M) return; const r = e.target.getBoundingClientRect(); M.mark = [(e.clientX - r.left) / r.width * MAP - HALF, (e.clientY - r.top) / r.height * MAP - HALF]; drawBig(); });
+  $('bigc').addEventListener('click', e => { if (!M) return; const r = e.target.getBoundingClientRect(); setMark((e.clientX - r.left) / r.width * MAP - HALF, (e.clientY - r.top) / r.height * MAP - HALF); drawBig(); });
   // ---- 터치 조작: 대기실에서 고른다. 버튼은 기존 키 입력을 그대로 흉내 낸다. ----
   {
     const lab = document.createElement('label'); lab.className = 'rowx'; lab.innerHTML = '조작 방식 <select id="ctl"><option value="kb">키보드·마우스</option><option value="touch">터치 화면</option></select>'; (document.querySelector('.lb-main') || document.body).append(lab);
@@ -894,7 +923,7 @@ function initInput() {
     const mk = (k, label, css) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.k = k; b.textContent = label; if (css) { b.style.cssText = css; T.append(b); } else top.append(b); };
     mk('fire', '발사', 'right:26px;bottom:70px;width:86px;height:86px;font-size:15px'); mk('ads', '조준', 'right:126px;bottom:36px'); mk('KeyR', '장전', 'right:196px;bottom:24px'); mk('Space', '점프', 'right:30px;bottom:172px');
     mk('KeyC', '앉기', 'right:122px;bottom:106px'); mk('KeyZ', '엎드림', 'right:194px;bottom:94px'); mk('KeyF', 'F', 'right:102px;bottom:178px');
-    for (const [k, l] of [['Tab', '가방'], ['KeyM', '지도'], ['next', '무기'], ['KeyX', '근접'], ['KeyG', '수류탄'], ['KeyT', '연막'], ['heal', '치료'], ['KeyP', '전체'], ['ArrowLeft', '◀'], ['ArrowRight', '▶'], ['KeyH', '피격'], ['KeyY', '화염'], ['KeyU', '섬광'], ['KeyK', '기록']]) mk(k, l);
+    for (const [k, l] of [['Tab', '가방'], ['KeyM', '지도'], ['next', '무기'], ['KeyX', '근접'], ['KeyG', '수류탄'], ['KeyT', '연막'], ['heal', '치료'], ['KeyP', '전체'], ['ArrowLeft', '◀'], ['ArrowRight', '▶'], ['KeyH', '피격'], ['KeyY', '화염'], ['KeyU', '섬광'], ['KeyK', '기록'], ['KeyN', '배율'], ['KeyV', '핑']]) mk(k, l);
     const sel = $('ctl'), setCtl = v => { S.touch = v === 'touch'; document.body.classList.toggle('touch', S.touch); locked = document.pointerLockElement === c || S.touch; try { localStorage.setItem('rf_ctl', v); } catch (e) { } };
     try { sel.value = localStorage.getItem('rf_ctl') === 'touch' ? 'touch' : 'kb'; } catch (e) { } setCtl(sel.value); sel.onchange = () => setCtl(sel.value);
     const key = (code, down) => dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, cancelable: true }));

@@ -74,6 +74,7 @@ const ITEMS = [
   { k: 'fuel', name: '연료통', cat: 'util', wt: 14 },
   { k: 'signal', name: '보급 신호기', cat: 'util', wt: 8 },
   { k: 'adren', name: '각성 주사', cat: 'boost', wt: 6, boost: 100, time: 5 },
+  { k: 'x8', name: '8배율 조준경', cat: 'att', as: 'scope', zoom: 8, wt: 7, fit: ['dmr', 'sr'] },
 ];
 const IDX = {}; ITEMS.forEach((d, i) => { d.i = i; IDX[d.k] = i; });
 const PACK_CAP = [120, 270, 370, 470], ARMOR_RED = [0, .3, .4, .55];
@@ -88,7 +89,7 @@ function rollLoot(rnd) {
   if (r < .75) { const d = ITEMS[IDX['vest' + lv()]]; return [d.i, d.dur]; }
   if (r < .83) { const d = ITEMS[IDX['helm' + lv()]]; return [d.i, d.dur]; }
   if (r < .89) return [IDX['pack' + lv()], 1];
-  if (r < .97) return [IDX[wpick(rnd, [['reddot', 25], ['x3', 20], ['x6', 8], ['extmag', 20], ['supp', 12], ['grip', 15], ['x2', 15], ['comp', 12], ['choke', 5], ['laser', 13], ['stock', 13]])], 1];
+  if (r < .97) return [IDX[wpick(rnd, [['reddot', 25], ['x3', 20], ['x6', 8], ['x8', 3], ['extmag', 20], ['supp', 12], ['grip', 15], ['x2', 15], ['comp', 12], ['choke', 5], ['laser', 13], ['stock', 13]])], 1];
   return [IDX[wpick(rnd, [['frag', 38], ['smoke', 30], ['fire', 18], ['flash', 12], ['signal', 3]])], 1];
 }
 
@@ -207,7 +208,7 @@ function terrainColor(W, x, z, h) {
 }
 function buildWorld(seed, scene) {
   const rnd = mulberry32(seed), n1 = GN + 1, hs = new Float32Array(n1 * n1);
-  const W = { seed, hs, col: [], grid: new Map(), st: [], q: 0, items: [], towns: [], sites: [], vehSpots: [] };
+  const W = { seed, hs, col: [], grid: new Map(), st: [], q: 0, items: [], towns: [], sites: [], vehSpots: [], doors: [], boatSpots: [] };
   for (let j = 0; j < n1; j++) for (let i = 0; i < n1; i++) {
     const x = -HALF + i * CS, z = -HALF + j * CS, d = Math.hypot(x, z) / 1500 * (.85 + .3 * vnoise(x / 900 + 3, z / 900 + 9, seed + 999));
     const e = fbm(x / 650 + 7, z / 650 + 3, seed, 5), v = e * .9 + .3 - d * d * 1.15;
@@ -371,6 +372,8 @@ function buildWorld(seed, scene) {
       for (const yy of o.y0 > .1 ? [o.y0 - .05, o.y1 + .05] : [o.y1 + .05]) B.box(alongX ? cx + o.c : cx, y + yy, alongX ? cz : cz + o.c, alongX ? o.w + .3 : .5, .1, alongX ? .5 : o.w + .3, 0xece6da); // 창틀
     }
     piece(cur, L / 2, bot, h);
+    // 문: 사람 크기 출입구마다 닫힌 문을 단다. 충돌체 번호를 기억해 두고 game.js가 열고 닫는다.
+    for (const o of ops) if (!o.y0 && o.w === 1.5) { const px = alongX ? cx + o.c : cx, pz = alongX ? cz : cz + o.c, a = alongX ? .75 : .07, b = alongX ? .07 : .75; W.doors.push({ ci: W.col.length, x: px, y, z: pz, ax: alongX }); addCol(W, px - a, y, pz - b, px + a, y + 2.2, pz + b); }
   };
   const slab = (x0, z0, x1, z1, yb, col) => { B.box((x0 + x1) / 2, yb + .12, (z0 + z1) / 2, x1 - x0, .24, z1 - z0, col); addCol(W, x0, yb, z0, x1, yb + .24, z1); };
   const rail = (x0, z0, x1, z1, yb) => { B.box((x0 + x1) / 2, yb + .45, (z0 + z1) / 2, x1 - x0, .9, z1 - z0, 0x5f5a52); addCol(W, x0, yb, z0, x1, yb + .9, z1); };
@@ -567,5 +570,7 @@ function buildWorld(seed, scene) {
   mx.fillStyle = '#5a4a3a'; for (const m of W.marks) { mx.beginPath(); mx.arc((m.x + HALF) / MAP * 512, (m.z + HALF) / MAP * 512, 3.2, 0, 6.283); mx.fill(); } mx.fillStyle = '#3a3630';
   for (const b of blds) mx.fillRect((b.x - b.w / 2 + HALF) / MAP * 512, (b.z - b.d / 2 + HALF) / MAP * 512, Math.max(1.5, b.w / MAP * 512), Math.max(1.5, b.d / MAP * 512));
   W.map = mc; W.blds = blds;
+  // 보트: 뭍 가까운 얕은 바다에 띄워 둔다. 지형 난수와 섞이지 않게 따로 뽑는다.
+  { const br = mulberry32(seed ^ 0xb0a7); for (let i = 0; i < 60000 && W.boatSpots.length < 12; i++) { const x = (br() - .5) * 3000, z = (br() - .5) * 3000, h = hAt(W, x, z); if (h > -.9 || h < -4 || W.boatSpots.some(s => Math.hypot(s[0] - x, s[1] - z) < 160)) continue; let land = false; for (let k = 0; k < 8; k++) if (hAt(W, x + Math.cos(k * .785) * 16, z + Math.sin(k * .785) * 16) > .4 || hAt(W, x + Math.cos(k * .785) * 30, z + Math.sin(k * .785) * 30) > .4) land = true; if (land) W.boatSpots.push([x, z]); } }
   return W;
 }
