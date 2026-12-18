@@ -10,6 +10,7 @@ try { const s = localStorage.getItem('rf_q'); if (s) { Q.hi = s === 'hi'; Q.manu
 function applyQ() {
   if (!scene || !W) return;
   for (const [m, lo, hi] of W.sw) m.material = Q.hi ? hi : lo;
+  scene.traverse(o => { if (o.userData.vc) o.material = vcMat(o.userData.vc); });
   sun.castShadow = Q.hi; for (const m of W.leaf2) m.visible = Q.hi; if (grass) grass.visible = Q.hi;
   const fk = M && M.wx ? M.wx.fk : 1; scene.fog.near = (Q.hi ? 110 : 100) * fk; scene.fog.far = (Q.hi ? 1000 : 850) * fk; camera.far = Q.hi ? 4500 : 4200; camera.updateProjectionMatrix();
   renderer.setPixelRatio(Q.hi ? Math.min(devicePixelRatio || 1, 1.5) : Q.pr); resize();
@@ -104,27 +105,122 @@ function updateGrass() {
   }
   grass.count = n; grass.instanceMatrix.needsUpdate = true;
 }
-const RG = {};
-function makeHuman(col) {
-  const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
-  const mk = (x, y, z, m, px, py, pz, par) => { const o = new THREE.Mesh(geo(x, y, z), m); o.castShadow = true; o.position.set(px, py, pz); (par || body).add(o); return o; };
-  const piv = (x, y) => { const p = new THREE.Group(); p.position.set(x, y, 0); body.add(p); return p; };
-  mk(.5, .62, .28, lam(col), 0, 1.1, 0); mk(.28, .28, .28, lam(0xe0b090), 0, 1.58, 0).geometry = RG.head || (RG.head = new THREE.SphereGeometry(.16, 12, 9));
-  const lL = piv(-.13, .8), lR = piv(.13, .8), aL = piv(-.33, 1.38), aR = piv(.33, 1.38), pants = lam(0x3b4252);
-  const leg = RG.leg || (RG.leg = new THREE.CylinderGeometry(.11, .09, .8, 8)), arm = RG.arm || (RG.arm = new THREE.CylinderGeometry(.075, .065, .6, 8));
-  mk(.2, .8, .22, pants, 0, -.4, 0, lL).geometry = leg; mk(.2, .8, .22, pants, 0, -.4, 0, lR).geometry = leg; mk(.13, .6, .15, lam(col), 0, -.3, 0, aL).geometry = arm; mk(.13, .6, .15, lam(col), 0, -.3, 0, aR).geometry = arm;
-  const u = { body, lL, lR, aL, aR, ph: 0 };
-  u.gun = mk(.07, .1, .7, lam(0x22252b), .2, 1.28, -.5); u.helm = mk(.34, .2, .34, lam(LVC[1]), 0, 1.7, 0); u.vest = mk(.56, .5, .34, lam(LVC[1]), 0, 1.12, 0); u.pack = mk(.4, .5, .2, lam(LVC[1]), 0, 1.15, .26);
-  u.chute = mk(3.4, .3, 2.4, lam(0xff7a1a), 0, 3.8, 0); g.userData = u; return g;
+// ---------- 합친 모델 ----------
+// 상자·원통·공을 색과 함께 하나의 지오메트리로 합친다. 부품이 많아도 드로 콜은 하나라서 크롬북에서도 버틴다.
+// 캐릭터, 총, 장비, 탈것, 아이템이 모두 이 방식으로 만들어진다.
+const _M4 = new THREE.Matrix4(), _N3 = new THREE.Matrix3(), _EU = new THREE.Euler(), _QQ = new THREE.Quaternion(), _VA = new V3(), _VB = new V3(), _CC = new THREE.Color(), PRIM = {}, PI2 = Math.PI / 2;
+const prim = (k, f) => PRIM[k] || (PRIM[k] = f().toNonIndexed());
+const bx = (c, w, h, d, x, y, z, rx, ry, rz) => [prim('b', () => new THREE.BoxGeometry(1, 1, 1)), c, x, y, z, rx || 0, ry || 0, rz || 0, w, h, d];
+const cy = (c, rt, rb, h, x, y, z, rx, ry, rz, sx, sz, seg) => [prim('c' + r2(rt / rb) + '_' + (seg || 8), () => new THREE.CylinderGeometry(rt / rb, 1, 1, seg || 8)), c, x, y, z, rx || 0, ry || 0, rz || 0, rb * (sx || 1), h, rb * (sz || 1)];
+// q: 1 = 얼굴처럼 가까이 보이는 곳(촘촘하게), 2 = 관절처럼 거의 가려지는 곳(성기게)
+const sp = (c, r, x, y, z, sx, sy, sz, cap, q) => [prim('s' + (cap || 0) + '_' + (q || 0), () => new THREE.SphereGeometry(1, q === 1 ? 10 : q === 2 ? 6 : 8, cap ? (q === 1 ? 6 : 4) : q === 1 ? 8 : q === 2 ? 4 : 5, 0, 6.2832, 0, cap || Math.PI)), c, x, y, z, 0, 0, 0, r * (sx || 1), r * (sy || 1), r * (sz || 1)];
+// 사다리꼴 상자: 윗면을 (tx, tz)배로 줄이고, 앞쪽(-z) 끝을 fx배로 좁힌다. 차 지붕, 뱃머리에 쓴다.
+const tb = (c, w, h, d, tx, tz, fx, x, y, z, rx, ry, rz) => [prim('t' + [tx, tz, fx], () => { const g = new THREE.BoxGeometry(1, 1, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { let X = p.getX(i), Z = p.getZ(i); if (p.getY(i) > 0) { X *= tx; Z *= tz; } if (Z < 0) X *= fx; p.setXYZ(i, X, p.getY(i), Z); } g.computeVertexNormals(); return g; }), c, x, y, z, rx || 0, ry || 0, rz || 0, w, h, d];
+const shade = (c, f) => (Math.min(255, (c >> 16 & 255) * f) << 16) | (Math.min(255, (c >> 8 & 255) * f) << 8) | Math.min(255, (c & 255) * f) | 0;
+function merged(parts) {
+  let n = 0; for (const q of parts) n += q[0].attributes.position.count;
+  const P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3); let o = 0;
+  for (const q of parts) {
+    const gp = q[0].attributes.position, gn = q[0].attributes.normal;
+    _M4.compose(_VA.set(q[2], q[3], q[4]), _QQ.setFromEuler(_EU.set(q[5], q[6], q[7])), _VB.set(q[8], q[9], q[10])); _N3.getNormalMatrix(_M4); _CC.set(q[1]);
+    for (let i = 0; i < gp.count; i++, o += 3) {
+      _VA.fromBufferAttribute(gp, i).applyMatrix4(_M4); P[o] = _VA.x; P[o + 1] = _VA.y; P[o + 2] = _VA.z;
+      _VA.fromBufferAttribute(gn, i).applyMatrix3(_N3).normalize(); N[o] = _VA.x; N[o + 1] = _VA.y; N[o + 2] = _VA.z;
+      C[o] = _CC.r; C[o + 1] = _CC.g; C[o + 2] = _CC.b;
+    }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); g.computeBoundingSphere(); return g;
+}
+// 재질 키: 'b' 기본, 'g' 바닥 아이템(은은하게 빛남), 'l1'~'l3' 장비 등급 색, 'l1g'~ 바닥에 놓인 장비. 화질에 따라 Lambert/Standard로 바뀐다.
+const VCM = {};
+function vcMat(k) {
+  const key = k + (Q.hi ? 'h' : 'l'); if (VCM[key]) return VCM[key];
+  const o = { vertexColors: true }; if (k[0] === 'l') o.color = LVC[+k[1]]; if (k === 'g' || k.length === 3) o.emissive = 0x343434;
+  return VCM[key] = Q.hi ? new THREE.MeshStandardMaterial(Object.assign(o, { roughness: .74, metalness: .06 })) : new THREE.MeshLambertMaterial(o);
+}
+const vmesh = (g, k) => { const m = new THREE.Mesh(g, vcMat(k)); m.userData.vc = k; m.castShadow = true; return m; };
+const setVc = (m, k) => { if (m.userData.vc !== k) { m.userData.vc = k; m.material = vcMat(k); } };
+const MG = {}, mg = (k, f) => MG[k] || (MG[k] = merged(f()));
+const K_ = 0x17181b, MT = 0x2b2e33, WD = 0x7a5230, GL = 0x27384a, LENS = 0x3a8fb0, STRAP = 0x2a2d32;
+
+// ---------- 캐릭터 ----------
+// 몸통(머리 포함) 1 + 팔 4 + 다리 4 조각. 팔꿈치와 무릎이 따로 움직인다. 좌표의 앞쪽은 -z.
+const SKIN = [0xf0c8a0, 0xe0ac7e, 0xc68e5e, 0x9a6a44, 0x70482c], HAIR = [0x2a2018, 0x4a3220, 0x8a6a3a, 0x1c1c1e, 0x6e4a2a, 0xb89a5a], PANTS = [0x3b4252, 0x4a4436, 0x2f3a2c, 0x50463a], PCOL = [0x7a6a4f, 0x4f6f8a, 0x8a4f4f, 0x5a7a4f, 0x8a7a3c, 0x6a4f8a];
+const HY = y => y - .92; // 몸통 조각의 원점은 골반 높이
+function humanGeo(col, v) {
+  const k = 'h' + col + '_' + v; if (MG[k]) return MG[k];
+  const skin = SKIN[v % 5], hair = HAIR[(v * 7 + 3) % 6], dk = shade(col, .66), pants = PANTS[v % 4], boot = 0x26221f, sk2 = shade(skin, .82), bald = v % 9 === 5;
+  const torso = merged([
+    cy(col, .25, .195, .44, 0, HY(1.2), 0, 0, 0, 0, 1, .62, 10), sp(col, .25, 0, HY(1.41), 0, 1, .32, .62),
+    cy(pants, .195, .2, .15, 0, HY(.95), 0, 0, 0, 0, 1, .66, 10), cy(0x3a2e22, .202, .202, .05, 0, HY(1.01), 0, 0, 0, 0, 1, .66, 10), bx(0xb9a15a, .05, .04, .02, 0, HY(1.01), -.135),
+    bx(dk, .02, .38, .012, 0, HY(1.2), -.139, -.077), bx(dk, .11, .085, .02, -.12, HY(1.29), -.147, -.077), bx(dk, .11, .085, .02, .12, HY(1.29), -.147, -.077),
+    cy(dk, .088, .102, .06, 0, HY(1.455), 0, 0, 0, 0, 1, .9), cy(skin, .058, .066, .1, 0, HY(1.5), 0),
+    sp(skin, .15, 0, HY(1.63), 0, .9, 1.06, 1, 0, 1), bx(0x16161a, .032, .026, .02, -.055, HY(1.64), -.141), bx(0x16161a, .032, .026, .02, .055, HY(1.64), -.141),
+    bx(0x2a2018, .045, .012, .02, -.055, HY(1.668), -.139), bx(0x2a2018, .045, .012, .02, .055, HY(1.668), -.139),
+    bx(sk2, .03, .045, .03, 0, HY(1.605), -.148), bx(shade(skin, .6), .055, .012, .012, 0, HY(1.555), -.139), bx(sk2, .03, .06, .04, -.137, HY(1.62), 0), bx(sk2, .03, .06, .04, .137, HY(1.62), 0),
+  ].concat(bald ? [] : [sp(hair, .166, 0, HY(1.65), .02, .93, 1, 1.02, 1.5, 1), sp(hair, .135, 0, HY(1.6), .05, 1, 1, .9)]));
+  const hand = v % 3 ? skin : 0x2b2d30;
+  return MG[k] = {
+    torso,
+    uarm: merged([sp(col, .08, 0, 0, 0, 1, .9, 1, 0, 2), cy(col, .076, .064, .27, 0, -.15, 0)]),
+    farm: merged([sp(col, .064, 0, 0, 0, 1, 1, 1, 0, 2), cy(col, .062, .05, .22, 0, -.12, 0), cy(dk, .055, .055, .04, 0, -.225, 0), sp(hand, .052, 0, -.285, 0, .85, 1.15, .7, 0, 2)]),
+    thigh: merged([sp(pants, .11, 0, -.02, 0, 1, .8, 1, 0, 2), cy(pants, .112, .088, .42, 0, -.21, 0)]),
+    shin: merged([sp(pants, .088, 0, 0, 0, 1, 1, 1, 0, 2), cy(pants, .082, .066, .36, 0, -.19, 0), bx(0x30343a, .11, .1, .04, 0, -.03, -.075), cy(boot, .076, .076, .1, 0, -.36, 0), bx(boot, .125, .12, .27, 0, -.43, -.045), bx(0x15130f, .13, .03, .28, 0, -.485, -.045)]),
+  };
+}
+const gearParts = k => (k === 'helm' ? [sp(0xffffff, .178, 0, HY(1.655), .006, .95, 1, 1.05, 1.52), bx(0xffffff, .22, .022, .07, 0, HY(1.668), -.185), bx(STRAP, .2, .05, .03, 0, HY(1.735), -.16), bx(STRAP, .02, .13, .02, -.137, HY(1.585), -.03), bx(STRAP, .02, .13, .02, .137, HY(1.585), -.03)]
+  : k === 'vest' ? [bx(0xffffff, .4, .36, .07, 0, HY(1.23), -.15, -.07), bx(0xffffff, .4, .4, .07, 0, HY(1.23), .15), bx(0xffffff, .09, .05, .34, -.14, HY(1.435), 0), bx(0xffffff, .09, .05, .34, .14, HY(1.435), 0), bx(STRAP, .03, .2, .3, -.215, HY(1.15), 0), bx(STRAP, .03, .2, .3, .215, HY(1.15), 0), bx(STRAP, .1, .12, .06, -.13, HY(1.1), -.19), bx(STRAP, .1, .12, .06, 0, HY(1.1), -.19), bx(STRAP, .1, .12, .06, .13, HY(1.1), -.19)]
+    : k === 'pack' ? [bx(0xffffff, .34, .42, .18, 0, HY(1.22), .29), bx(STRAP, .36, .1, .2, 0, HY(1.4), .29), bx(0xffffff, .22, .16, .06, 0, HY(1.12), .4), cy(STRAP, .06, .06, .36, 0, HY(1.5), .28, 0, 0, PI2), bx(STRAP, .05, .2, .1, -.2, HY(1.12), .29), bx(STRAP, .05, .2, .1, .2, HY(1.12), .29)]
+      : [sp(0xff7a1a, 2.3, 0, 3.3, 0, 1, .75, 1, 1.2), sp(0xffffff, 2.32, 0, 3.3, 0, 1, .75, 1, .45), sp(0xb8520e, 2.27, 0, 3.3, 0, -1, .75, 1, 1.2), bx(0xdddddd, .02, 2.98, .02, 1.15, 2.72, 0, 0, 0, -.607), bx(0xdddddd, .02, 2.98, .02, -1.15, 2.72, 0, 0, 0, .607), bx(0xdddddd, .02, 2.98, .02, 0, 2.72, 1.1, .607), bx(0xdddddd, .02, 2.98, .02, 0, 2.72, -1.1, -.607)]);
+const gearGeo = k => mg('gear_' + k, () => gearParts(k));
+// 총: 종류마다 실루엣이 다르다. 원점은 손잡이, 총구는 -z.
+function gunParts(d) {
+  const p = [], brl = (r, z0, len, y) => p.push(cy(K_, r, r, len, 0, y == null ? .02 : y, z0 - len / 2, PI2));
+  const grip = (z, rx) => p.push(bx(K_, .036, .11, .05, 0, -.07, z, rx)), scope = (r, len, y) => p.push(cy(K_, r, r, len, 0, y, -.05, PI2), cy(LENS, r * 1.25, r * 1.25, .03, 0, y, -.05 - len / 2, PI2), cy(K_, r * 1.3, r * 1.3, .04, 0, y, -.05 + len / 2, PI2), bx(K_, .02, y - .06, .03, 0, .06 + (y - .06) / 2, -.12), bx(K_, .02, y - .06, .03, 0, .06 + (y - .06) / 2, .02));
+  switch (d.type) {
+    case 'pistol': p.push(bx(MT, .036, .05, .2, 0, .03, -.05), bx(K_, .03, .11, .05, 0, -.045, .03, .2), bx(K_, .012, .012, .03, 0, .062, -.13), bx(K_, .012, .035, .05, 0, -.02, -.03)); break;
+    case 'smg': p.push(bx(MT, .05, .08, .3, 0, .02, -.05), bx(K_, .032, .2, .045, 0, -.11, -.1, .1), bx(K_, .015, .015, .22, 0, .03, .21), bx(K_, .035, .1, .02, 0, .01, .32), bx(K_, .02, .025, .05, 0, .075, -.02)); brl(.013, -.2, .14); brl(.021, -.26, .1); grip(.06, .25); break;
+    case 'ar': { const w = d.k === 'volk', f = w ? WD : 0x8f7f5e;
+      p.push(bx(MT, .052, .085, .28, 0, .02, -.04), bx(f, .056, .06, .26, 0, .02, -.31), bx(K_, .02, .07, .02, 0, .06, -.5), bx(K_, .03, .02, .24, 0, .072, -.04), bx(K_, .036, .17, .06, 0, -.1, -.1, .22));
+      if (w) p.push(bx(K_, .036, .09, .06, 0, -.2, -.14, .6), tb(WD, .042, .09, .26, 1, .8, 1, 0, -.01, .27, -.08), cy(K_, .01, .01, .22, 0, .055, -.33, PI2)); else p.push(cy(K_, .016, .016, .14, 0, .02, .17, PI2), bx(K_, .042, .1, .16, 0, 0, .3));
+      brl(.012, -.44, .2); brl(.018, -.63, .05); grip(.08, .3); break; }
+    case 'sg': p.push(bx(MT, .05, .08, .24, 0, .02, 0), bx(WD, .05, .05, .18, 0, -.02, -.32), tb(WD, .045, .09, .3, 1, .8, 1, 0, -.02, .28, -.1), bx(WD, .04, .08, .06, 0, -.05, .12, .4), bx(K_, .01, .015, .01, 0, .045, -.62)); brl(.016, -.12, .52); brl(.014, -.12, .4, -.015); break;
+    case 'dmr': p.push(bx(MT, .05, .085, .3, 0, .02, -.04), bx(0x4d5540, .05, .055, .34, 0, .02, -.36), bx(K_, .036, .12, .07, 0, -.08, -.1, .1), bx(0x4d5540, .045, .11, .3, 0, -.005, .3), bx(K_, .04, .03, .14, 0, .06, .27), bx(K_, .03, .035, .06, 0, .02, -.85)); brl(.012, -.53, .3); grip(.08, .3); scope(.022, .26, .115); break;
+    default: { const c = d.k === 'titan' ? 0x3f4a3a : WD;
+      p.push(bx(c, .05, .07, .6, 0, -.005, -.1), tb(c, .048, .11, .3, 1, .8, 1, 0, -.02, .33, -.08), bx(MT, .03, .03, .1, .035, .045, .08), sp(K_, .018, .06, .03, .12), bx(K_, .034, .06, .08, 0, -.06, -.08));
+      if (d.k === 'titan') p.push(bx(K_, .012, .2, .012, -.03, -.1, -.42, .5), bx(K_, .012, .2, .012, .03, -.1, -.42, .5), bx(K_, .04, .05, .1, 0, .02, -.92));
+      brl(.013, -.4, .5); scope(.026, .32, .125); }
+  }
+  return p;
+}
+const gunGeo = i => mg('gun' + i, () => gunParts(ITEMS[i]));
+const idHash = id => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) % 9973; return h; };
+function makeHuman(col, v) {
+  v = v | 0; const G = humanGeo(col, v), g = new THREE.Group(), body = new THREE.Group(), up = new THREE.Group(); g.add(body); up.position.y = .92; body.add(up);
+  const piv = (par, x, y, ge) => { const p = new THREE.Group(); p.position.set(x, y, 0); par.add(p); p.add(vmesh(ge, 'b')); return p; };
+  up.add(vmesh(G.torso, 'b'));
+  const aL = piv(up, -.31, .48, G.uarm), aR = piv(up, .31, .48, G.uarm), eL = piv(aL, 0, -.29, G.farm), eR = piv(aR, 0, -.29, G.farm), lL = piv(body, -.105, .92, G.thigh), lR = piv(body, .105, .92, G.thigh), kL = piv(lL, 0, -.43, G.shin), kR = piv(lR, 0, -.43, G.shin);
+  const u = { body, up, lL, lR, kL, kR, aL, aR, eL, eR, ph: v, gw: -1 };
+  u.gun = vmesh(gunGeo(0), 'b'); u.helm = vmesh(gearGeo('helm'), 'l1'); u.vest = vmesh(gearGeo('vest'), 'l1'); u.pack = vmesh(gearGeo('pack'), 'l1'); up.add(u.gun, u.helm, u.vest, u.pack);
+  u.chute = vmesh(gearGeo('chute'), 'b'); u.chute.castShadow = false; g.add(u.chute); g.userData = u; return g;
 }
 function animHuman(a, dt, spd) {
   const m = a.model, u = m.userData; m.position.copy(a.pos); m.rotation.y = a.yaw;
-  u.ph += spd * dt * 2.4; const sw = Math.sin(u.ph) * .75 * Math.min(1, spd / 3), armed = a.wIdx >= 0, air = a.state === 'fall';
-  u.lL.rotation.x = sw; u.lR.rotation.x = -sw; u.aR.rotation.x = armed ? 1.35 : -sw; u.aL.rotation.x = armed ? 1.15 : sw;
-  u.gun.visible = armed; if (armed) u.gun.scale.z = ITEMS[a.wIdx].len / .7 + .4;
-  u.body.scale.y = a.crouch && !a.prone ? .7 : 1; u.body.rotation.x = air ? -1.25 : a.prone ? -1.5 : 0; u.body.position.y = a.prone && !air ? .22 : 0; u.chute.visible = a.state === 'chute';
+  const st = a.state, air = st === 'fall', ch = st === 'chute', sit = st === 'veh', pr = a.prone && !air && !ch && !sit, cr = a.crouch && !pr && !air && !ch && !sit, armed = a.wIdx >= 0 && !air && !ch && !sit && st !== 'down';
+  const amp = Math.min(1, spd / 3) * (pr ? .35 : 1); u.ph += spd * dt * (cr ? 3.4 : 2.5); const s = Math.sin(u.ph), c = Math.cos(u.ph);
+  let hip = Math.abs(c) * .035 * amp, tl = s * .85 * amp, tr = -tl, kl = -Math.max(0, c) * 1.3 * amp - .06, kr = -Math.max(0, -c) * 1.3 * amp - .06, lean = -.14 * amp;
+  if (sit) { hip = -.27; tl = tr = 1.45; kl = kr = -1.35; lean = .08; } else if (cr) { hip = -.39; tl = 1.15 + s * .25 * amp; tr = 1.15 - s * .25 * amp; kl = kr = -2; lean = -.32; } else if (air) { tl = tr = -.35; kl = kr = -.7; lean = 0; } else if (ch) { tl = tr = .15; kl = kr = -.3; lean = 0; }
+  u.lL.rotation.x = tl; u.lR.rotation.x = tr; u.kL.rotation.x = kl; u.kR.rotation.x = kr; u.up.rotation.x = lean;
+  u.body.rotation.x = air ? -1.25 : pr ? -1.5 : 0; u.body.position.y = pr ? .2 : hip; u.chute.visible = ch;
+  // 팔: 총을 들면 견착 자세, 권총은 두 손을 뻗고, 맨손이면 다리와 엇갈려 흔든다.
+  const side = armed && ITEMS[a.wIdx].slot === 'side'; let ax = -tl * .7, bx_ = -tr * .7, az = -.07, bz = .07, el = .25 + amp * .5, er = el;
+  if (pr) { ax = bx_ = 2.5; el = er = .2; az = .25; bz = -.25; }
+  else if (air) { ax = bx_ = .3; az = -1.15; bz = 1.15; el = er = .3; } else if (ch) { ax = bx_ = 2.75; el = er = .25; } else if (sit) { ax = bx_ = 1; el = er = .45; az = .12; bz = -.12; }
+  else if (side) { ax = bx_ = 1.38; az = .27; bz = -.27; el = er = .12; } else if (armed) { ax = 1.25; az = .55; el = .35; bx_ = .5; bz = -.35; er = 1.6; }
+  u.aL.rotation.set(ax, 0, az); u.aR.rotation.set(bx_, 0, bz); u.eL.rotation.x = el; u.eR.rotation.x = er;
+  u.gun.visible = armed; if (armed) { if (u.gw !== a.wIdx) { u.gw = a.wIdx; u.gun.geometry = gunGeo(a.wIdx); } if (pr) { u.gun.position.set(.15, .78, -.1); u.gun.rotation.x = 1.5; } else { u.gun.rotation.x = 0; if (side) u.gun.position.set(0, .5, -.6); else u.gun.position.set(.15, .37, -.37); } }
   const g = a.gear || [0, 0, 0];
-  u.helm.visible = g[0] > 0; if (g[0]) u.helm.material = lam(LVC[g[0]]); u.vest.visible = g[1] > 0; if (g[1]) u.vest.material = lam(LVC[g[1]]); u.pack.visible = g[2] > 0; if (g[2]) u.pack.material = lam(LVC[g[2]]);
+  u.helm.visible = g[0] > 0; if (g[0]) setVc(u.helm, 'l' + g[0]); u.vest.visible = g[1] > 0; if (g[1]) setVc(u.vest, 'l' + g[1]); u.pack.visible = g[2] > 0; if (g[2]) { setVc(u.pack, 'l' + g[2]); u.pack.scale.setScalar(.8 + g[2] * .1); }
 }
 function nameTag(text) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64; const x = c.getContext('2d'); x.font = 'bold 34px sans-serif'; x.textAlign = 'center'; x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(0, 8, 256, 48); x.fillStyle = '#fff'; x.fillText(text, 128, 44);
@@ -136,30 +232,58 @@ function itemLabel(def) {
   if (!m) { const c = document.createElement('canvas'); c.width = 256; c.height = 48; const x = c.getContext('2d'), d = ITEMS[def]; x.font = 'bold 25px sans-serif'; x.textAlign = 'center'; x.fillStyle = 'rgba(0,0,0,.62)'; x.fillRect(0, 0, 256, 48); x.fillStyle = d.cat === 'weapon' ? '#ffc23a' : d.cat === 'ammo' ? '#ffe9a0' : '#fff'; x.fillText((d.cat === 'weapon' ? '[총] ' : d.cat === 'melee' ? '[근접] ' : '') + d.name, 128, 33, 246); m = LBL[def] = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false }); m.map.encoding = THREE.sRGBEncoding; }
   const s = new THREE.Sprite(m); s.scale.set(1.5, .28, 1); s.position.y = .6; return s;
 }
-// 종류마다 모양이 다르다: 총은 총 모양, 탄약은 탄통, 회복은 십자 상자, 음료는 캔, 조끼/헬멧/배낭은 그 모양
-function itemMesh(def) {
-  const d = ITEMS[def], g = new THREE.Group();
-  const add = (x, y, z, c, px, py, pz, glow) => { const o = new THREE.Mesh(geo(x, y, z), lam(c, glow !== false)); o.position.set(px, py, pz); g.add(o); return o; };
-  const cyl = (r, h, c, py) => { const k = 'cy' + r + '_' + h, o = new THREE.Mesh(GEOS[k] || (GEOS[k] = new THREE.CylinderGeometry(r, r, h, 10)), lam(c, true)); o.position.y = py; g.add(o); return o; };
+// 바닥 아이템: 종류마다 모양이 다르고, 총은 노란 받침 위에 눕혀 놓아 한눈에 구분된다. 정의마다 지오메트리 하나를 돌려 쓴다.
+function itemParts(d) {
+  const Y = 0xffc23a, C = 0x19d3c5;
   switch (d.cat) {
-    case 'weapon': { const L = d.len + .25, K = 0x23262c;
-      add(.12, .09, L, K, 0, 0, 0, false); add(.14, .1, L * .3, 0xffc23a, 0, 0, L * .08); add(.05, .06, L * .35, K, 0, 0, -L * .62, false);
-      add(.24, .08, .09, K, -.16, 0, L * .22, false); add(.22, .08, .11, 0xffc23a, -.15, 0, -L * .05);
-      if (d.slot !== 'side') add(.2, .08, .26, 0x6b4a2e, -.04, 0, L * .5 + .1, false);
-      if (d.type === 'sr' || d.type === 'dmr') add(.07, .07, .3, 0x19d3c5, .09, 0, 0); break; }
-    case 'util': if (d.k === 'fuel') { add(.3, .36, .18, 0xc8312b, 0, .1, 0); add(.08, .08, .08, 0x22252b, .08, .32, 0, false); } else { cyl(.05, .34, 0xff8a1e, .08); cyl(.06, .08, 0x22252b, .26); } break;
-    case 'melee': add(.06, .05, .5, 0x6b4a2e, 0, 0, -.22, false); if (d.k === 'pan') add(.3, .06, .3, 0xc8ccd2, 0, 0, .18); else add(d.k === 'blade' ? .12 : .07, .04, .55, d.k === 'blade' ? 0xdfe5ea : 0xd04a4a, 0, 0, .28); break;
-    case 'ammo': add(.34, .2, .22, d.col, 0, .02, 0); add(.36, .05, .24, 0x22252b, 0, .13, 0, false); add(.1, .04, .06, 0x22252b, 0, .17, 0, false); break;
-    case 'heal': { const s = d.k === 'bandage' ? .2 : d.k === 'aid' ? .32 : .42, c = d.k === 'medkit' ? 0xff7b2e : 0xf2efe6, r = d.k === 'medkit' ? 0xffffff : 0xe02020; add(s, .2, s, c, 0, .02, 0); add(s * .75, .03, s * .25, r, 0, .13, 0); add(s * .25, .03, s * .75, r, 0, .13, 0); break; }
-    case 'boost': if (d.k === 'drink') { cyl(.07, .26, 0x3ab0ff, .05); cyl(.072, .06, 0xffffff, .05); } else { cyl(.08, .2, 0xfafafa, .02); cyl(.06, .07, 0xe02020, .15); } break;
-    case 'vest': add(.46, .5, .2, LVC[d.lvl], 0, .17, 0); add(.12, .14, .22, LVC[d.lvl], -.17, .46, 0); add(.12, .14, .22, LVC[d.lvl], .17, .46, 0); add(.3, .18, .06, 0x22252b, 0, .12, .12, false); break;
-    case 'helm': { const o = new THREE.Mesh(GEOS.helm || (GEOS.helm = new THREE.SphereGeometry(.2, 12, 6, 0, 6.283, 0, 1.6)), lam(LVC[d.lvl], true)); o.position.y = -.06; g.add(o); add(.3, .04, .12, 0x22252b, 0, -.05, .18, false); break; }
-    case 'pack': add(.38, .46, .22, LVC[d.lvl], 0, .15, 0); add(.26, .18, .1, 0x22252b, 0, .08, .15, false); add(.4, .08, .24, 0x22252b, 0, .36, 0, false); break;
-    case 'att': if (d.as === 'scope') { const o = cyl(.05, .3 + (d.zoom > 2 ? .14 : 0), 0x19d3c5, .02); o.rotation.x = Math.PI / 2; add(.05, .08, .08, 0x22252b, 0, -.05, 0, false); } else if (d.as === 'muz') { cyl(.045, .3, 0x19d3c5, .02).rotation.x = Math.PI / 2; } else if (d.as === 'mag') { add(.07, .3, .12, 0x19d3c5, 0, .07, 0); } else { add(.07, .24, .08, 0x19d3c5, 0, .04, 0); add(.12, .05, .12, 0x22252b, 0, .17, 0, false); } break;
-    default: { const o = new THREE.Mesh(GEOS.nade || (GEOS.nade = new THREE.SphereGeometry(.1, 10, 8)), lam(d.k === 'smoke' ? 0xaab3bb : d.k === 'fire' ? 0xd9622b : d.k === 'flash' ? 0xe8e8f0 : 0x4f8a3a, true)); g.add(o); add(.06, .08, .06, 0x22252b, 0, .12, 0, false); }
+    case 'weapon': return gunParts(d).concat([cy(Y, .3, .3, .02, -.035, 0, -.1, 0, 0, PI2, .6, (d.len * .6 + .2) / .3, 14)]);
+    case 'melee': return d.k === 'pan' ? [cy(0x3a3d42, .17, .15, .05, 0, 0, .14, 0, 0, 0, 1, 1, 12), cy(0x24262a, .15, .15, .052, 0, .005, .14, 0, 0, 0, 1, 1, 12), bx(0x6b4a2e, .045, .03, .3, 0, 0, -.16)] : d.k === 'blade' ? [bx(0xdfe5ea, .012, .09, .5, 0, 0, .22), bx(0xdfe5ea, .012, .05, .1, 0, -.02, .5, .4), bx(0x3a3d42, .03, .14, .03, 0, 0, -.04), bx(0x6b4a2e, .035, .05, .2, 0, 0, -.15)] : [cy(0xc0392b, .018, .018, .7, 0, 0, 0, PI2), bx(0xc0392b, .03, .03, .1, 0, .04, .36, -.9), bx(0x8a8f96, .035, .012, .08, 0, 0, -.36)];
+    case 'ammo': return [bx(d.col, .34, .2, .22, 0, .02, 0), bx(0x1e2024, .36, .04, .24, 0, .13, 0), bx(0x1e2024, .16, .03, .03, 0, .17, 0), bx(0xf2efe6, .2, .08, .01, 0, .03, -.111), bx(shade(d.col, .6), .02, .2, .225, -.12, .02, 0), bx(shade(d.col, .6), .02, .2, .225, .12, .02, 0)];
+    case 'heal': if (d.k === 'bandage') return [cy(0xf4f1e8, .09, .09, .16, 0, .02, 0, 0, 0, PI2, 1, 1, 12), cy(0xe02020, .092, .092, .04, 0, .02, 0, 0, 0, PI2, 1, 1, 12), cy(0xcfc9b8, .035, .035, .165, 0, .02, 0, 0, 0, PI2)];
+      { const s = d.k === 'aid' ? .32 : .44, c = d.k === 'medkit' ? 0xff7b2e : 0xf2efe6, r = d.k === 'medkit' ? 0xffffff : 0xe02020; return [bx(c, s, .2, s * .75, 0, .02, 0), bx(shade(c, .8), s + .01, .03, s * .75 + .01, 0, .05, 0), bx(r, s * .5, .01, s * .15, 0, .125, 0), bx(r, s * .15, .01, s * .5, 0, .125, 0), bx(0x30343a, s * .3, .03, .03, 0, .135, -s * .3), bx(0x9aa0a6, .04, .05, .02, -s * .3, .04, -s * .38), bx(0x9aa0a6, .04, .05, .02, s * .3, .04, -s * .38)]; }
+    case 'boost': return d.k === 'drink' ? [cy(0x2a9df0, .065, .065, .24, 0, .04, 0, 0, 0, 0, 1, 1, 12), cy(0xf2f2f2, .067, .067, .07, 0, .04, 0, 0, 0, 0, 1, 1, 12), cy(0xc0c4c8, .05, .065, .02, 0, .17, 0, 0, 0, 0, 1, 1, 12)] : d.k === 'pill' ? [cy(0xe8a33a, .075, .075, .17, 0, .01, 0, 0, 0, 0, 1, 1, 12), cy(0xfafafa, .077, .077, .08, 0, .0, 0, 0, 0, 0, 1, 1, 12), cy(0xfafafa, .06, .06, .06, 0, .12, 0, 0, 0, 0, 1, 1, 12)] : [cy(0xe9f4f6, .03, .03, .22, 0, 0, 0, PI2), cy(0x35c46a, .031, .031, .1, 0, 0, .02, PI2), cy(0xc0c4c8, .005, .005, .1, 0, 0, -.16, PI2), bx(0xff7b2e, .09, .02, .02, 0, 0, .12), cy(0xff7b2e, .012, .012, .08, 0, 0, .15, PI2)];
+    case 'vest': return gearParts('vest').map(q => { const e = q.slice(); e[3] -= .12; return e; });
+    case 'helm': return gearParts('helm').map(q => { const e = q.slice(); e[3] -= .62; return e; });
+    case 'pack': return gearParts('pack').map(q => { const e = q.slice(); e[3] -= .12; e[4] -= .29; return e; });
+    case 'att': return d.as === 'scope' ? [cy(C, .035, .035, .22 + d.zoom * .025, 0, .03, 0, PI2), cy(K_, .045, .045, .04, 0, .03, -.11 - d.zoom * .0125, PI2), cy(LENS, .042, .042, .03, 0, .03, .11 + d.zoom * .0125, PI2), bx(K_, .03, .06, .1, 0, -.02, 0)] : d.as === 'muz' ? [cy(C, .035, .035, .26, 0, .02, 0, PI2, 0, 0, 1, 1, 10), cy(K_, .037, .037, .03, 0, .02, -.08, PI2, 0, 0, 1, 1, 10), cy(K_, .037, .037, .03, 0, .02, .08, PI2, 0, 0, 1, 1, 10)] : d.as === 'mag' ? [bx(C, .06, .28, .1, 0, .08, 0, .25), bx(K_, .07, .03, .11, 0, -.06, -.03, .25)] : d.as === 'stock' ? [bx(C, .05, .12, .24, 0, .03, .04), cy(K_, .02, .02, .2, 0, .05, -.16, PI2), bx(K_, .055, .13, .03, 0, .03, .17)] : d.as === 'rail' ? [bx(C, .06, .06, .14, 0, .02, 0), cy(0xe02020, .012, .012, .02, 0, .02, -.08, PI2), bx(K_, .04, .03, .1, 0, -.03, 0)] : [bx(C, .06, .2, .07, 0, .02, 0, .15), bx(K_, .09, .04, .1, 0, .13, 0)];
+    case 'util': return d.k === 'fuel' ? [bx(0xc8312b, .3, .34, .16, 0, .1, 0), bx(0xa3241f, .18, .18, .165, 0, .1, 0), bx(0x1e2024, .16, .03, .04, 0, .31, 0), bx(0x1e2024, .03, .05, .04, -.07, .285, 0), bx(0x1e2024, .03, .05, .04, .07, .285, 0), cy(0x1e2024, .03, .03, .06, .11, .29, 0)] : [cy(0xff8a1e, .045, .045, .3, 0, .08, 0, 0, 0, 0, 1, 1, 10), cy(0x1e2024, .05, .05, .06, 0, .25, 0, 0, 0, 0, 1, 1, 10), cy(0xf2efe6, .047, .047, .05, 0, .08, 0, 0, 0, 0, 1, 1, 10), bx(0x1e2024, .01, .12, .01, 0, .33, 0)];
+    default: return d.k === 'frag' ? [sp(0x4a6b34, .085, 0, .02, 0, 1, 1.15, 1), cy(0x8a8f96, .03, .03, .05, 0, .13, 0), bx(0x8a8f96, .02, .1, .03, .05, .08, 0, 0, 0, -.3), cy(0xc0c4c8, .025, .025, .008, -.04, .15, 0, PI2)] : d.k === 'fire' ? [cy(0x7a4a22, .06, .06, .17, 0, .02, 0, 0, 0, 0, 1, 1, 10), cy(0x7a4a22, .025, .06, .06, 0, .135, 0, 0, 0, 0, 1, 1, 10), cy(0x7a4a22, .022, .022, .06, 0, .19, 0), bx(0xe8e0cc, .03, .1, .03, .01, .25, 0, 0, 0, .3), cy(0xd9622b, .061, .061, .06, 0, .02, 0, 0, 0, 0, 1, 1, 10)] : [cy(d.k === 'smoke' ? 0x9aa3ab : 0xdfe3ea, .05, .05, .2, 0, .03, 0, 0, 0, 0, 1, 1, 10), cy(d.k === 'smoke' ? 0x3fa35a : 0x2a6fd0, .052, .052, .04, 0, .06, 0, 0, 0, 0, 1, 1, 10), cy(0x1e2024, .03, .03, .05, 0, .15, 0), bx(0x8a8f96, .02, .12, .03, .045, .1, 0, 0, 0, -.2)];
   }
-  return g;
 }
+function itemMesh(def) { const d = ITEMS[def], lv = /vest|helm|pack/.test(d.cat), m = vmesh(mg('it' + (lv ? d.cat : def), () => itemParts(d)), lv ? 'l' + d.lvl + 'g' : 'g'); m.castShadow = false; if (d.cat === 'weapon') m.rotation.z = PI2; return m; }
+// 탈것: 종류와 색마다 지오메트리 하나. 앞쪽은 -z.
+function vehParts(kind, c) {
+  const p = [], dkc = shade(c, .72), wheel = (x, z, r, w) => p.push(cy(0x141518, r, r, w, x, r, z, 0, 0, PI2, 1, 1, 10), cy(0x9aa0a6, r * .55, r * .55, w + .03, x, r, z, 0, 0, PI2, 1, 1, 6));
+  if (kind === 1) { // 버기
+    p.push(tb(c, 1.5, .2, 3, 1, 1, .6, 0, .6, 0), tb(c, 1.1, .35, .9, .7, .8, .5, 0, .82, -1.2), bx(K_, .5, .12, .5, -.33, .76, .25), bx(K_, .5, .12, .5, .33, .76, .25), bx(K_, .5, .55, .1, -.33, 1.04, .52, -.12), bx(K_, .5, .55, .1, .33, 1.04, .52, -.12),
+      bx(0x5a5f66, .9, .45, .7, 0, .92, 1.15), bx(0x3a3d42, .7, .1, .5, 0, 1.18, 1.15), cy(0x8a8f96, .05, .05, .5, -.3, 1.05, 1.6, PI2), cy(0x8a8f96, .05, .05, .5, .3, 1.05, 1.6, PI2), cy(K_, .16, .16, .03, -.33, 1.12, -.22, 1.1, 0, 0, 1, 1, 10), cy(K_, .02, .02, .4, -.33, .98, -.38, .5),
+      sp(0xfff2c0, .09, -.4, 1, -1.52), sp(0xfff2c0, .09, .4, 1, -1.52), cy(K_, .04, .04, 1.3, 0, .72, -1.62, 0, 0, PI2), bx(0xd02a2a, .2, .08, .04, -.5, .95, 1.52), bx(0xd02a2a, .2, .08, .04, .5, .95, 1.52));
+    for (const s of [-1, 1]) p.push(cy(K_, .035, .035, 1.05, s * .72, 1.17, -.42, -.2), cy(K_, .035, .035, 1.0, s * .72, 1.17, .75, .1), cy(K_, .035, .035, 1.2, s * .72, 1.66, .17, PI2), cy(K_, .035, .035, .75, s * .72, .98, .2, PI2));
+    p.push(cy(K_, .035, .035, 1.44, 0, 1.66, -.42, 0, 0, PI2), cy(K_, .035, .035, 1.44, 0, 1.66, .76, 0, 0, PI2));
+    for (const x of [-.95, .95]) for (const z of [-1.05, 1.05]) wheel(x, z, .47, .34);
+  } else if (kind === 2) { // 트럭
+    p.push(bx(K_, 2, .25, 5.6, 0, .78, -.2), bx(c, 2.2, .78, 1.8, 0, 1.3, -1.7), tb(GL, 2.14, .6, 1.5, .9, .8, 1, 0, 1.99, -1.6), bx(c, 1.95, .07, 1.25, 0, 2.31, -1.6), tb(c, 2.1, .6, .75, .94, .9, 1, 0, 1.2, -2.95), bx(K_, 1.5, .42, .05, 0, 1.15, -3.33), bx(0x9aa0a6, 2.3, .25, .22, 0, .78, -3.36),
+      bx(0xfff2c0, .3, .16, .05, -.85, 1.25, -3.33), bx(0xfff2c0, .3, .16, .05, .85, 1.25, -3.33), bx(c, .08, .6, .1, -1.0, 1.99, -1.6, 0, 0, -.16), bx(c, .08, .6, .1, 1.0, 1.99, -1.6, 0, 0, .16), bx(c, .16, .22, .08, -1.22, 1.85, -2.25), bx(c, .16, .22, .08, 1.22, 1.85, -2.25),
+      bx(dkc, 2.2, .12, 3.3, 0, 1.0, 1), bx(c, .1, .65, 3.3, -1.05, 1.38, 1), bx(c, .1, .65, 3.3, 1.05, 1.38, 1), bx(c, 2.2, .85, .1, 0, 1.45, -.66), bx(c, 2.2, .65, .1, 0, 1.38, 2.62), bx(K_, .05, .05, 3.3, -1.05, 1.73, 1), bx(K_, .05, .05, 3.3, 1.05, 1.73, 1),
+      cy(0x8a8f96, .25, .25, .8, 1.0, .8, -.45, PI2, 0, 0, 1, 1, 10), cy(0x8a8f96, .06, .06, 1.4, -1.02, 1.9, -.74), bx(0xd02a2a, .3, .14, .05, -.85, .95, 2.68), bx(0xd02a2a, .3, .14, .05, .85, .95, 2.68), bx(K_, .01, .5, .02, -1.105, 1.25, -1.3), bx(K_, .01, .5, .02, 1.105, 1.25, -1.3));
+    for (const x of [-1.02, 1.02]) for (const z of [-2.3, .8, 1.95]) wheel(x, z, .5, .36);
+  } else if (kind === 3) { // 보트 (물 위에 뜨도록 원점이 수면 아래 0.25)
+    const H = 0xe9e4d8;
+    p.push(tb(H, 1.5, .7, 3.4, 1.4, 1, 1, 0, .35, .6), tb(H, 1.5, .7, 1.6, 1.4, 1, .12, 0, .35, -1.9), bx(0x9a7a50, 1.9, .03, 3.36, 0, .705, .6), tb(c, 2.1, .06, 1.6, 1, 1, .12, 0, .73, -1.9), bx(c, .12, .12, 3.4, -1.0, .75, .6), bx(c, .12, .12, 3.4, 1.0, .75, .6), bx(c, 2.1, .12, .12, 0, .75, 2.28),
+      bx(shade(H, .8), 2.12, .1, 5, 0, .2, -.2), bx(H, .8, .5, .35, 0, .98, -.5), bx(GL, 1.3, .4, .04, 0, 1.22, -.74, -.35), cy(K_, .14, .14, .03, 0, 1.17, -.3, 1.2, 0, 0, 1, 1, 10), bx(c, .6, .12, .5, 0, .82, .35), bx(c, .6, .5, .1, 0, 1.05, .62, -.1), bx(c, 1.6, .25, .4, 0, .84, 1.9),
+      bx(K_, .42, .6, .5, 0, .95, 2.58), bx(0x8a8f96, .44, .1, .52, 0, 1.1, 2.58), bx(K_, .12, .8, .12, 0, .2, 2.66), cy(0xc0c4c8, .025, .025, 1.3, 0, 1.0, -2.2, 0, 0, PI2), bx(0xf0f0f0, .5, .1, .02, -1.05, .5, .3, 0, PI2));
+  } else { // 승용차
+    p.push(bx(K_, 1.8, .2, 3.7, 0, .42, 0), tb(c, 1.9, .5, 4.1, .96, .97, 1, 0, .69, 0), tb(GL, 1.72, .5, 2.1, .82, .62, 1, 0, 1.19, .3), bx(c, 1.44, .06, 1.34, 0, 1.46, .3), bx(c, .07, .5, .1, -.78, 1.19, .3, 0, 0, -.3), bx(c, .07, .5, .1, .78, 1.19, .3, 0, 0, .3),
+      bx(K_, 1.94, .22, .2, 0, .5, -2.05), bx(K_, 1.94, .22, .2, 0, .5, 2.05), bx(K_, 1.1, .16, .04, 0, .72, -2.06), bx(0xfff2c0, .34, .13, .05, -.68, .77, -2.04), bx(0xfff2c0, .34, .13, .05, .68, .77, -2.04), bx(0xd02a2a, .36, .11, .05, -.68, .79, 2.04), bx(0xd02a2a, .36, .11, .05, .68, .79, 2.04), bx(0xf0f0f0, .4, .11, .03, 0, .52, 2.16),
+      bx(c, .14, .09, .08, -1.0, 1.0, -.55), bx(c, .14, .09, .08, 1.0, 1.0, -.55), bx(K_, .01, .42, .02, -.955, .7, .35), bx(K_, .01, .42, .02, .955, .7, .35), bx(0xc0c4c8, .02, .03, .12, -.96, .85, .58), bx(0xc0c4c8, .02, .03, .12, .96, .85, .58), bx(dkc, 1.5, .02, .9, 0, .945, -1.45));
+    for (const x of [-.92, .92]) for (const z of [-1.3, 1.3]) wheel(x, z, .38, .26);
+  }
+  return p;
+}
+const vehMesh = (kind, c) => vmesh(mg('veh' + kind + '_' + c, () => vehParts(kind, c)), 'b');
+const planeMesh = () => vmesh(mg('plane', () => [cy(0x6a737d, 2.4, 2.4, 24, 0, 0, 0, PI2, 0, 0, 1, 1, 12), sp(0x6a737d, 2.4, 0, 0, -12, 1, 1, 2), cy(0x6a737d, 2.4, .9, 7, 0, .7, -15.3, -PI2 - .1, 0, 0, 1, 1, 12), bx(0x27384a, 3.2, .8, 1.6, 0, 1.3, -12.2, .3), bx(0x59626c, 38, .5, 5.5, 0, 2.2, -1), bx(0x59626c, 13, .4, 3.4, 0, 1.6, 15.5), tb(0x59626c, .5, 6, 5, 1, .5, 1, 0, 4.2, 15, 0, Math.PI), bx(0xd9622b, 4.9, .5, .9, 0, 0, 6),
+  cy(0x3a4048, 1, 1, 4.5, -7, 1.4, -2.2, PI2, 0, 0, 1, 1, 10), cy(0x3a4048, 1, 1, 4.5, 7, 1.4, -2.2, PI2, 0, 0, 1, 1, 10), cy(0x3a4048, .9, .9, 4, -13, 1.5, -1.8, PI2, 0, 0, 1, 1, 10), cy(0x3a4048, .9, .9, 4, 13, 1.5, -1.8, PI2, 0, 0, 1, 1, 10)]), 'b');
+const crateMesh = (c, s) => vmesh(mg('crate' + c + s, () => [bx(c, s, s * .7, s * .75, 0, s * .35, 0), bx(shade(c, .7), s * 1.04, s * .08, s * .79, 0, s * .66, 0), bx(shade(c, .55), s * .08, s * .72, s * .77, -s * .3, s * .35, 0), bx(shade(c, .55), s * .08, s * .72, s * .77, s * .3, s * .35, 0), bx(0xf2efe6, s * .3, s * .2, .01, 0, s * .36, -s * .38), bx(0x9aa0a6, s * .1, s * .08, .03, 0, s * .58, -s * .385)]), 'b');
 
 // ---------- 아이템 ----------
 function addItem(id, def, n, x, y, z, extra) {
@@ -167,7 +291,7 @@ function addItem(id, def, n, x, y, z, extra) {
   const it = Object.assign({ id, def, n, pos: new V3(x, y, z) }, extra || {}); it.mesh = itemMesh(def); it.mesh.position.set(x, y + .12, z); it.mesh.rotation.y = (x * 7 + z * 3) % 6; it.mesh.visible = false; scene.add(it.mesh); items.set(id, it);
 }
 function removeItem(id, mine) { M.gone.add(id); const it = items.get(id); if (it) { scene.remove(it.mesh); items.delete(id); } if (mine && String(id)[0] !== 'L') { M.picked.push(id); if (M.picked.length > 250) M.picked.shift(); } }
-function spawnLoot(prefix, pos, list) { if (/^[bd]/.test(prefix) && list.length) { const m = new THREE.Mesh(geo(.9, .5, .6), lam(0x4d5a3c)); m.position.set(pos.x, Math.max(groundAt(W, pos.x, pos.z, pos.y + .6), pos.y - .5) + .25, pos.z); scene.add(m); } list.forEach((e, i) => { const a = i * 2.4, r = .6 + (i % 3) * .5, x = pos.x + Math.cos(a) * r, z = pos.z + Math.sin(a) * r; addItem(prefix + '_' + i, e[0], e[1], x, Math.max(groundAt(W, x, z, pos.y + .6), pos.y - .5), z); }); }
+function spawnLoot(prefix, pos, list) { if (/^[bd]/.test(prefix) && list.length) { const m = crateMesh(0x4d5a3c, .8); m.position.set(pos.x, Math.max(groundAt(W, pos.x, pos.z, pos.y + .6), pos.y - .5), pos.z); m.rotation.y = pos.x * 3; scene.add(m); } list.forEach((e, i) => { const a = i * 2.4, r = .6 + (i % 3) * .5, x = pos.x + Math.cos(a) * r, z = pos.z + Math.sin(a) * r; addItem(prefix + '_' + i, e[0], e[1], x, Math.max(groundAt(W, x, z, pos.y + .6), pos.y - .5), z); }); }
 function dropLocal(def, n, extra) { const a = Math.random() * 6.28; addItem('L' + (M.lseq++), def, n, me.pos.x + Math.cos(a), me.pos.y, me.pos.z + Math.sin(a), extra); }
 
 // ---------- 매치 시작/종료 ----------
@@ -201,22 +325,16 @@ function startMatch(o) {
   for (const it of W.items) addItem(it.id, it.def, it.n, it.x, it.y, it.z);
   // 폭풍 벽, 수송기, 차량
   M.wall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 700, 96, 1, true), new THREE.MeshBasicMaterial({ color: 0xb45cff, transparent: true, opacity: .3, side: THREE.DoubleSide, depthWrite: false })); scene.add(M.wall);
-  const pl = new THREE.Group(), pm = lam(0x56606b); for (const b of [[4.5, 4.5, 28, 0, 0, 0], [36, .6, 6, 0, .8, -2], [12, .5, 3.5, 0, 1, 12], [.5, 5, 4, 0, 3, 12]]) { const m = new THREE.Mesh(geo(b[0], b[1], b[2]), pm); m.position.set(b[3], b[4], b[5]); pl.add(m); }
+  const pl = planeMesh(); pl.castShadow = false;
   pl.rotation.y = Math.atan2(-W.plane.dx, -W.plane.dz); scene.add(pl); M.plane = pl;
   M.doorMesh = new THREE.InstancedMesh(geo(1.5, 2.2, .1), lam(0x7a5230), Math.max(1, W.doors.length)); M.doorMesh.frustumCulled = false; scene.add(M.doorMesh); W.doors.forEach((d, i) => doorMat(i));
   W.vehSpots.concat(W.boatSpots.map(s => [s[0], s[1], 3])).forEach((s, i) => {
-    const g = new THREE.Group(), c = [0xd2553f, 0x3f7fd2, 0xe0b23a, 0x5a9c5a][i % 4]; g.rotation.order = 'YXZ';
-    const mk = (x, y, z, m, px, py, pz) => { const o = new THREE.Mesh(geo(x, y, z), m); o.position.set(px, py, pz); g.add(o); };
-    const kind = s[2] || [0, 1, 0, 2][i % 4], vt = VT[kind], dk = lam(0x2a2e35), tire = lam(0x1c1c1c);
-    if (kind === 1) { mk(1.6, .35, 3.1, lam(c), 0, .62, 0); mk(1.5, .08, .08, dk, 0, 1.6, .5); for (const sx of [-.72, .72]) { mk(.08, 1, .08, dk, sx, 1.1, .5); mk(.08, .08, 1.3, dk, sx, 1.58, -.1); mk(.08, .9, .08, dk, sx, 1.15, -.75); } mk(.9, .3, .5, dk, 0, .9, .9); for (const wx of [-.95, .95]) for (const wz of [-1.05, 1.05]) mk(.4, .9, .9, tire, wx, .45, wz); }
-    else if (kind === 2) { mk(2.2, .7, 5.2, lam(c), 0, .95, 0); mk(2.1, 1, 1.7, dk, 0, 1.8, -1.6); for (const sx of [-1.05, 1.05]) mk(.1, .7, 3.2, lam(c), sx, 1.65, 1); mk(2.2, .7, .1, lam(c), 0, 1.65, 2.55); for (const wx of [-1.15, 1.15]) for (const wz of [-1.7, 0, 1.7]) mk(.4, 1, 1, tire, wx, .5, wz); }
-    else if (kind === 3) { mk(2, .7, 4.4, lam(0xe9e4d8), 0, .35, .3); mk(1.5, .7, 1, lam(0xe9e4d8), 0, .35, -2.3); mk(2, .12, 4.4, lam(c), 0, .76, .3); mk(1.6, .5, .1, dk, 0, 1.05, -.9); mk(.5, .9, .5, dk, 0, .5, 2.7); mk(1.4, .3, .5, lam(0x8a6a44), 0, .75, 1.2); }
-    else { mk(1.9, .6, 3.8, lam(c), 0, .75, 0); mk(1.7, .6, 1.8, dk, 0, 1.35, .3); for (const wx of [-1, 1]) for (const wz of [-1.2, 1.2]) mk(.35, .8, .8, tire, wx, .4, wz); }
-    const v = { id: i, pos: new V3(s[0], kind === 3 ? -.25 : hAt(W, s[0], s[1]), s[1]), tpos: null, yaw: i * 1.7, speed: 0, driver: null, mesh: g, fuel: 35 + 65 * hash2(i, 21, o.seed), dmgMine: 0, dmgBy: {}, hp: vt.hp, vt, dead: false }; g.position.copy(v.pos); g.rotation.y = v.yaw; g.traverse(q => { q.castShadow = true; }); scene.add(g); vehicles.push(v);
+    const kind = s[2] || [0, 1, 0, 2][i % 4], vt = VT[kind], g = vehMesh(kind, [0xd2553f, 0x3f7fd2, 0xe0b23a, 0x5a9c5a, 0xe8e6e0, 0x2f3437][(i * 7 + (i >> 2)) % 6]); g.rotation.order = 'YXZ';
+    const v = { id: i, pos: new V3(s[0], kind === 3 ? -.25 : hAt(W, s[0], s[1]), s[1]), tpos: null, yaw: i * 1.7, speed: 0, driver: null, mesh: g, fuel: 35 + 65 * hash2(i, 21, o.seed), dmgMine: 0, dmgBy: {}, hp: vt.hp, vt, dead: false }; g.position.copy(v.pos); g.rotation.y = v.yaw; scene.add(g); vehicles.push(v);
   });
-  M.dropMesh = W.drops.map(() => { const g = new THREE.Group(); const b = new THREE.Mesh(geo(1.6, 1.4, 1.6), lam(0xd43b3b)); b.position.y = .7; g.add(b); const s = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, 120, 6), new THREE.MeshBasicMaterial({ color: 0xff4040, transparent: true, opacity: .35, depthWrite: false })); s.position.y = 60; g.add(s); g.visible = false; scene.add(g); return g; });
+  M.dropMesh = W.drops.map(() => { const g = new THREE.Group(); g.add(crateMesh(0xd43b3b, 2)); const s = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, 120, 6), new THREE.MeshBasicMaterial({ color: 0xff4040, transparent: true, opacity: .35, depthWrite: false })); s.position.y = 60; g.add(s); g.visible = false; scene.add(g); return g; });
   if (!M.spect) {
-    me = { id: S.myPeer || 'me', name: S.name || '나', kind: 'me', pos: planePos(M.t), vel: new V3(), yaw: 0, pitch: -.3, state: 'plane', hp: 100, boost: 0, alive: true, vest: null, helm: null, pack: 0, weapons: [null, null, null], cur: -1, bag: {}, crouch: false, onGround: false, fireT: 0, reloadT: 0, heal: null, bloom: 0, ads: false, veh: null, shotSeq: 0, lastShot: [0, 0, 0], wIdx: -1, gear: [0, 0, 0], death: null, model: makeHuman(0x2e8b7a), punchT: 0 };
+    me = { id: S.myPeer || 'me', name: S.name || '나', kind: 'me', pos: planePos(M.t), vel: new V3(), yaw: 0, pitch: -.3, state: 'plane', hp: 100, boost: 0, alive: true, vest: null, helm: null, pack: 0, weapons: [null, null, null], cur: -1, bag: {}, crouch: false, onGround: false, fireT: 0, reloadT: 0, heal: null, bloom: 0, ads: false, veh: null, shotSeq: 0, lastShot: [0, 0, 0], wIdx: -1, gear: [0, 0, 0], death: null, model: makeHuman(0x2e8b7a, 1), punchT: 0 };
     me.yaw = Math.atan2(-W.plane.dx, -W.plane.dz); scene.add(me.model); me.rvSeen = {}; M.team = M.teams[me.id] != null ? M.teams[me.id] : me.id;
   } else { spec.target = null; spec.pos.set(0, 500, 600); spec.yaw = 0; spec.pitch = -.7; }
   if (M.host) spawnBots(o.nb);
@@ -246,7 +364,7 @@ function spawnBots(n) {
     for (let k = 0; k < 14; k++) { const a = rnd() * 6.283, d = 80 + rnd() * 750; lx = clamp(jp.x + Math.cos(a) * d, -1450, 1450); lz = clamp(jp.z + Math.sin(a) * d, -1450, 1450); if (hAt(W, lx, lz) > 1.5) break; }
     if (hAt(W, lx, lz) < 1) { const t = W.towns[i % W.towns.length]; lx = t.x + (rnd() - .5) * 60; lz = t.z + (rnd() - .5) * 60; }
     const airDur = 30 + rnd() * 20;
-    const b = { idx: i, id: 'b' + i, name: botName(i), kind: 'bot', pos: jp.clone(), yaw: 0, pitch: 0, hp: 100, alive: true, state: 'plane', tj, jp, land: new V3(lx, hAt(W, lx, lz), lz), airDur, armedAt: tj + airDur + 6 + rnd() * 35, wIdx: -1, skill: .7 + rnd() * .8, armor: .6 + rnd() * .4, think: rnd(), nextShot: 0, mag: 0, reloadT: 0, goal: null, target: null, reactAt: 0, strafe: 1, strafeT: 0, fseq: 0, crouch: false, stuck: 0, kills: 0, keepT: 0, detour: 0, spd: 0, gear: [rnd() < .5 ? 1 + Math.floor(rnd() * 2) : 0, rnd() < .6 ? 1 + Math.floor(rnd() * 2) : 0, 1], model: makeHuman([0x8a5a3c, 0x6b6f8a, 0x7a3c5a, 0x4f6b3c, 0x8a7a3c][i % 5]) };
+    const b = { idx: i, id: 'b' + i, name: botName(i), kind: 'bot', pos: jp.clone(), yaw: 0, pitch: 0, hp: 100, alive: true, state: 'plane', tj, jp, land: new V3(lx, hAt(W, lx, lz), lz), airDur, armedAt: tj + airDur + 6 + rnd() * 35, wIdx: -1, skill: .7 + rnd() * .8, armor: .6 + rnd() * .4, think: rnd(), nextShot: 0, mag: 0, reloadT: 0, goal: null, target: null, reactAt: 0, strafe: 1, strafeT: 0, fseq: 0, crouch: false, stuck: 0, kills: 0, keepT: 0, detour: 0, spd: 0, gear: [rnd() < .5 ? 1 + Math.floor(rnd() * 2) : 0, rnd() < .6 ? 1 + Math.floor(rnd() * 2) : 0, 1], model: makeHuman([0x8a5a3c, 0x6b6f8a, 0x7a3c5a, 0x4f6b3c, 0x8a7a3c][i % 5], i) };
     b.model.visible = false; scene.add(b.model); bots.push(b);
   }
 }
@@ -352,7 +470,7 @@ function syncPeer(peer) {
   let a = actors.get(id);
   if (pr.r !== 'p' || pr.m !== M.id || !Array.isArray(pr.p)) { if (a) dropPeer(id); return; }
   if (!a) {
-    a = { id, name: String(pr.n || '학생').slice(0, 12), kind: 'remote', pos: new V3(pr.p[0], pr.p[1], pr.p[2]), tpos: new V3(), yaw: 0, pitch: 0, hp: 100, alive: true, state: 'plane', crouch: false, wIdx: -1, fseq: pr.f || 0, kills: 0, gear: [0, 0, 0], spd: 0, fov: BASE_FOV, model: makeHuman(0x7a6a4f) };
+    a = { id, name: String(pr.n || '학생').slice(0, 12), kind: 'remote', pos: new V3(pr.p[0], pr.p[1], pr.p[2]), tpos: new V3(), yaw: 0, pitch: 0, hp: 100, alive: true, state: 'plane', crouch: false, wIdx: -1, fseq: pr.f || 0, kills: 0, gear: [0, 0, 0], spd: 0, fov: BASE_FOV, model: makeHuman(PCOL[idHash(id) % 6], idHash(id)) };
     if (M.spect || (M.ts > 1 && teamOf(a) === M.team)) a.model.add(a.tag = nameTag(a.name)); scene.add(a.model); actors.set(id, a);
   }
   a.tpos.set(+pr.p[0] || 0, +pr.p[1] || 0, +pr.p[2] || 0); if (Array.isArray(pr.a)) { a.tyaw = +pr.a[0] || 0; a.pitch = +pr.a[1] || 0; }
@@ -384,7 +502,7 @@ function syncHostBots(arr) {
   M.botsSynced = true;
   arr.slice(0, 40).forEach((e, i) => {
     if (!Array.isArray(e)) return; let b = bots[i];
-    if (!b) { b = bots[i] = { idx: i, id: 'b' + i, name: botName(i), kind: 'bot', pos: new V3(e[0], e[1], e[2]), tpos: new V3(), yaw: 0, alive: true, state: 'plane', wIdx: -1, fseq: e[6], crouch: false, gear: [1, 1, 1], spd: 0, model: makeHuman([0x8a5a3c, 0x6b6f8a, 0x7a3c5a, 0x4f6b3c, 0x8a7a3c][i % 5]) }; b.model.visible = false; scene.add(b.model); }
+    if (!b) { b = bots[i] = { idx: i, id: 'b' + i, name: botName(i), kind: 'bot', pos: new V3(e[0], e[1], e[2]), tpos: new V3(), yaw: 0, alive: true, state: 'plane', wIdx: -1, fseq: e[6], crouch: false, gear: [1, 1, 1], spd: 0, model: makeHuman([0x8a5a3c, 0x6b6f8a, 0x7a3c5a, 0x4f6b3c, 0x8a7a3c][i % 5], i) }; b.model.visible = false; scene.add(b.model); }
     b.tpos.set(e[0], e[1], e[2]); b.tyaw = e[3]; b.kills = e[7] | 0; const st = e[4] & 7;
     if (st === 0) { if (b.alive) { b.alive = false; b.model.visible = false; spawnLoot(b.id, b.tpos, botLoot(i, b.wIdx)); } return; }
     b.state = STN[st]; b.crouch = !!(e[4] & 8); b.wIdx = ITEMS[e[5]] ? e[5] : -1;
@@ -755,9 +873,9 @@ function frame() {
   const k = 1 - Math.exp(-12 * dt);
   for (const a of actors.values()) { if (!a.alive) continue; const ox = a.pos.x, oz = a.pos.z; a.pos.lerp(a.tpos, k); if (a.tyaw != null) { let d = a.tyaw - a.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); a.yaw += d * k; } a.spd = lerp(a.spd, Math.hypot(a.pos.x - ox, a.pos.z - oz) / dt, .2); a.model.visible = a.state !== 'plane'; footstep(a, dt); if (a.tag) a.tag.visible = a.id !== spec.target; animHuman(a, dt, a.spd); }
   for (const b of bots) { if (!b.alive) continue; if (!M.host) { const ox = b.pos.x, oz = b.pos.z; b.pos.lerp(b.tpos, k); let d = b.tyaw - b.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); b.yaw += d * k; b.spd = lerp(b.spd, Math.hypot(b.pos.x - ox, b.pos.z - oz) / dt, .2); } b.model.visible = b.state !== 'plane' && b.pos.distanceToSquared(camera.position) < 640000; if (b.model.visible) { animHuman(b, dt, b.spd); footstep(b, dt); } }
-  if (me && me.alive) { animHuman(me, dt, me.state === 'ground' ? Math.hypot(me.vel.x, me.vel.z) : 0); if (me.punchT > 0) me.model.userData.aR.rotation.x = 1.5; if (me.state === 'veh') me.model.position.y += .4; }
+  if (me && me.alive) { animHuman(me, dt, me.state === 'ground' ? Math.hypot(me.vel.x, me.vel.z) : 0); if (me.punchT > 0) me.model.userData.aR.rotation.x = 1.5; }
   for (const v of vehicles) {
-    if (!v.dead) { let h = v.vt.hp - v.dmgMine; for (const k in v.dmgBy) h -= v.dmgBy[k]; v.hp = h; if (h <= 0) { v.dead = true; v.speed = 0; boomFx(new V3(v.pos.x, v.pos.y + 1, v.pos.z)); v.mesh.traverse(q => { if (q.material) q.material = lam(0x1a1a1a); }); if (me && me.veh === v) { me.veh = null; v.driver = null; me.state = 'ground'; me.onGround = false; hurtMe(150, false, null, null, '차량 폭발', null); } } }
+    if (!v.dead) { let h = v.vt.hp - v.dmgMine; for (const k in v.dmgBy) h -= v.dmgBy[k]; v.hp = h; if (h <= 0) { v.dead = true; v.speed = 0; boomFx(new V3(v.pos.x, v.pos.y + 1, v.pos.z)); v.mesh.userData.vc = 0; v.mesh.material = lam(0x1a1a1a); if (me && me.veh === v) { me.veh = null; v.driver = null; me.state = 'ground'; me.onGround = false; hurtMe(150, false, null, null, '차량 폭발', null); } } }
     if (v.tpos && v.driver && (!me || me.veh !== v)) { v.pos.lerp(v.tpos, k); let d = v.tyaw - v.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); v.yaw += d * k; } v.mesh.position.copy(v.pos); v.mesh.rotation.y = v.yaw; const s = Math.sin(v.yaw), c = Math.cos(v.yaw); v.mesh.rotation.x = v.vt.boat ? Math.sin(M.t * 1.7 + v.id) * .03 : Math.atan2(hAt(W, v.pos.x - s * 1.5, v.pos.z - c * 1.5) - hAt(W, v.pos.x + s * 1.5, v.pos.z + c * 1.5), 3); }
   // 수송기, 폭풍 벽, 보급
   planePos(M.t, M.plane.position); M.plane.visible = M.t < T_PLANE + W.plane.dur + 6; if (M.t > T_PLANE + W.plane.dur) M.plane.position.addScaledVector(new V3(W.plane.dx, 0, W.plane.dz), (M.t - T_PLANE - W.plane.dur) * 70);
@@ -804,7 +922,7 @@ function drawHud(dt, ac) {
   setText('kills', M.kills + '킬' + (!M.solo && S.myPing != null ? ' · 핑 ' + S.myPing + ' ms' : '')); $('hp').style.width = clamp(me.hp, 0, 100) + '%'; $('hp').style.background = me.hp < 30 ? '#e5484d' : me.hp < 75 ? '#f2e9d8' : '#fff'; $('boost').style.width = me.boost + '%';
   const w = me.alive ? curW() : null; setText('wname', w ? ITEMS[w.d].name + (ITEMS[w.d].auto ? (w.single ? ' · 단발' : ' · 연사') : '') : me.melee != null ? ITEMS[me.melee].name : '맨손'); setText('ammo', w ? w.mag + ' / ' + (me.bag[IDX[ITEMS[w.d].ammo]] || 0) : '');
   let s = ''; me.weapons.forEach((x, i) => { s += (i + 1) + ' ' + (x ? ITEMS[x.d].name : '-') + (i === me.cur ? ' ◂' : '') + '\n'; }); s += 'X ' + (me.melee != null ? ITEMS[me.melee].name : '맨손') + (me.cur < 0 ? ' ◂' : '') + '\n4/G 수류탄 ×' + (me.bag[IDX.frag] || 0) + '  T 연막탄 ×' + (me.bag[IDX.smoke] || 0) + '\nY 화염병 ×' + (me.bag[IDX.fire] || 0) + '  U 섬광탄 ×' + (me.bag[IDX.flash] || 0) + '\n5 붕대 ×' + (me.bag[IDX.bandage] || 0) + '  6 구급 ×' + (me.bag[IDX.aid] || 0) + '  7 키트 ×' + (me.bag[IDX.medkit] || 0) + '\n8 음료 ×' + (me.bag[IDX.drink] || 0) + '  9 진통제 ×' + (me.bag[IDX.pill] || 0); setText('slots', s);
-  setText('gear', '헬멧 ' + (me.helm ? 'Lv.' + me.helm.lvl : '-') + ' · 조끼 ' + (me.vest ? 'Lv.' + me.vest.lvl + ' (' + Math.ceil(me.vest.dur) + ')' : '-') + ' · 배낭 ' + (me.pack ? 'Lv.' + me.pack : '-'));
+  { const gt = '<b>' + Math.max(0, Math.ceil(me.hp)) + '</b> HP · 헬멧 ' + (me.helm ? 'Lv.' + me.helm.lvl : '-') + ' · 조끼 ' + (me.vest ? 'Lv.' + me.vest.lvl + ' (' + Math.ceil(me.vest.dur) + ')' : '-') + ' · 배낭 ' + (me.pack ? 'Lv.' + me.pack : '-'); if (gt !== drawHud.g) { drawHud.g = gt; $('gear').innerHTML = gt; } }
   const cast = me.rvT > 0 ? ['팀원 소생 중', me.rvT / 6] : me.heal ? [ITEMS[me.heal.def].name + ' 사용 중', 1 - me.heal.t / me.heal.total] : me.reloadT > 0 && w ? ['재장전', 1 - me.reloadT / ITEMS[w.d].reload] : null; show('cast', !!cast); if (cast) { setText('castTxt', cast[0]); $('castBar').style.width = cast[1] * 100 + '%'; }
   let pr = '';
   if (me.state === 'plane') pr = M.t > T_PLANE + 1 ? 'F 낙하' : ''; else if (me.state === 'fall') pr = 'F 낙하산 펼치기'; else if (me.state === 'veh') pr = me.veh.vt.n + ' · F 내리기 · ' + Math.round(Math.abs(me.veh.speed) * 3.6) + ' km/h · 연료 ' + Math.ceil(me.veh.fuel) + '% · 내구 ' + Math.max(0, Math.ceil(me.veh.hp / me.veh.vt.hp * 100)) + '%' + (me.veh.fuel <= 0 ? '\n연료가 떨어졌습니다' : '');
@@ -919,6 +1037,7 @@ function initInput() {
     const lbB = document.createElement('p'); lbB.id = 'lbBest'; lbB.style.cssText = 'margin:0;color:var(--dim);font-size:13px'; (document.querySelector('.lb-main') || document.body).append(lbB);
     const st = document.createElement('style'); st.textContent = '#touch{display:none}body.ing.touch #touch{display:block}#touch button{position:fixed;z-index:30;width:60px;height:60px;border-radius:50%;border:1px solid rgba(255,255,255,.4);background:rgba(14,24,27,.45);color:#fff;font-size:13px;font-weight:600;padding:0;touch-action:none;-webkit-tap-highlight-color:transparent}#touch button.on{background:rgba(255,182,41,.55)}#ttop{position:fixed;left:10px;top:10px;z-index:30;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(50vw - 110px)}#touch #ttop button{position:static;width:50px;height:44px;border-radius:8px;font-size:12px}#tstick{position:fixed;z-index:29;width:124px;height:124px;margin:-62px;border-radius:50%;border:2px solid rgba(255,255,255,.4);pointer-events:none;display:none}#tstick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:rgba(255,255,255,.45)}body.touch #c{touch-action:none}body.touch #weapon{bottom:auto;top:250px}body.touch #feed{top:116px}';
     document.head.append(st);
+    const st2 = document.createElement('style'); st2.textContent = "#vitals{width:min(420px,62vw);bottom:16px;padding:8px 12px 6px;background:linear-gradient(180deg,rgba(10,18,20,0),rgba(10,18,20,.6));border-radius:12px}.bar{height:18px;border-radius:9px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.24);box-shadow:0 2px 8px rgba(0,0,0,.35)}.bar i{border-radius:9px;transition:width .15s}#boostw{height:6px;border-radius:3px}#gear{color:#d5dfdc;font-size:12.5px}#gear b{color:#fff;font-size:15px;font-variant-numeric:tabular-nums}#mini{border-radius:14px;border:2px solid rgba(255,255,255,.3);box-shadow:0 6px 18px rgba(0,0,0,.45)}#bigc{border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.6)}#stats span{border-radius:999px;padding:5px 13px}#feed li{background:rgba(10,18,20,.58);border-radius:6px;padding:3px 9px;margin-bottom:3px;width:fit-content}#weapon{right:8px;bottom:16px;padding:10px 14px 10px 46px;border-radius:12px;background:linear-gradient(270deg,rgba(10,18,20,.74),rgba(10,18,20,0))}#wname{font-weight:600;font-size:15px;color:var(--amber)}#ammo{font-size:42px;line-height:1.05}#slots{color:#d5dfdc;font-size:12px}#prompt{background:rgba(10,18,20,.62);border:1px solid var(--line);border-radius:8px;padding:6px 12px}#prompt:empty,#team:empty,#center:empty{display:none}#topbar{background:rgba(10,18,20,.5);border-radius:999px;padding:4px 18px}#team{background:rgba(10,18,20,.5);border-radius:8px;padding:6px 10px}#toast{border-radius:999px;padding:6px 16px}#cross{width:22px;height:22px;margin:-11px;mix-blend-mode:normal;opacity:.95;background:linear-gradient(#fff,#fff) top center/2px 7px no-repeat,linear-gradient(#fff,#fff) bottom center/2px 7px no-repeat,linear-gradient(#fff,#fff) left center/7px 2px no-repeat,linear-gradient(#fff,#fff) right center/7px 2px no-repeat,radial-gradient(circle,#fff 0 1.2px,transparent 1.6px);filter:drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000)}.panel{border-radius:10px}.btn{border-radius:8px;transition:transform .08s,filter .12s}.btn:hover:not(:disabled){filter:brightness(1.1);transform:translateY(-1px)}input,select{border-radius:8px}#lobby h1{background:linear-gradient(180deg,#ffd978,#ff9a1c);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 6px 18px rgba(255,160,30,.25))}#lobby:before{content:'';position:absolute;right:-14vw;bottom:-26vw;width:62vw;height:62vw;border-radius:50%;border:3px solid rgba(199,125,255,.38);box-shadow:0 0 90px rgba(199,125,255,.28),inset 0 0 140px rgba(199,125,255,.12);pointer-events:none;z-index:-1}#lobby:after{content:'';position:absolute;right:6vw;bottom:2vw;width:22vw;height:22vw;border-radius:50%;border:2px dashed rgba(255,255,255,.14);pointer-events:none;z-index:-1}#result div.panel,#result>div{border-radius:16px}#inv{border-radius:14px}#inv button,#adList button{border-radius:8px}"; document.head.append(st2); // 화면 디자인 덮어쓰기: 세 index.html을 따로 고치지 않으려고 여기서 넣는다
     const T = document.createElement('div'), top = document.createElement('div'), ring = document.createElement('div'), knob = document.createElement('i'); T.id = 'touch'; top.id = 'ttop'; ring.id = 'tstick'; ring.append(knob); T.append(top, ring); document.body.append(T);
     const mk = (k, label, css) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.k = k; b.textContent = label; if (css) { b.style.cssText = css; T.append(b); } else top.append(b); };
     mk('fire', '발사', 'right:26px;bottom:70px;width:86px;height:86px;font-size:15px'); mk('ads', '조준', 'right:126px;bottom:36px'); mk('KeyR', '장전', 'right:196px;bottom:24px'); mk('Space', '점프', 'right:30px;bottom:172px');

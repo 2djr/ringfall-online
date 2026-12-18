@@ -335,7 +335,7 @@ function buildWorld(seed, scene) {
   } water.rotation.x = -Math.PI / 2; water.position.y = 0; scene.add(water);
 
   // 건물
-  const B = new Batch(), WALLS = [0xd9cbb0, 0xb9c4c9, 0xc9a48a, 0xa8b59a, 0xd6d0c4, 0xc7b7a0], ROOFS = [0x7a4b3a, 0x4d5a66, 0x6b6f5a, 0x8a3d3d];
+  const B = new Batch(), Bg = new Batch(), TRIM = 0xece6da, WALLS = [0xd9cbb0, 0xb9c4c9, 0xc9a48a, 0xa8b59a, 0xd6d0c4, 0xc7b7a0], ROOFS = [0x7a4b3a, 0x4d5a66, 0x6b6f5a, 0x8a3d3d];
   const blds = [];
   for (const t of W.towns) {
     const m = Math.floor((t.R - 8) / 24);
@@ -369,6 +369,9 @@ function buildWorld(seed, scene) {
     const piece = (a0, a1, y0, y1) => { if (a1 - a0 < .02 || y1 - y0 < .02) return; const m = (a0 + a1) / 2, len = a1 - a0, px = alongX ? cx + m : cx, pz = alongX ? cz : cz + m, sx = alongX ? len : t, sz = alongX ? t : len; B.box(px, y + (y0 + y1) / 2, pz, sx, y1 - y0, sz, col); addCol(W, px - sx / 2, y + y0, pz - sz / 2, px + sx / 2, y + y1, pz + sz / 2); };
     for (const o of ops) {
       piece(cur, o.c - o.w / 2, bot, h); piece(o.c - o.w / 2, o.c + o.w / 2, bot, o.y0); piece(o.c - o.w / 2, o.c + o.w / 2, o.y1, h); cur = o.c + o.w / 2;
+      { const ox = alongX ? cx + o.c : cx, oz = alongX ? cz : cz + o.c, oh = o.y1 - o.y0, om = y + (o.y0 + o.y1) / 2;
+        if (o.y0 > .1) { Bg.box(ox, om, oz, alongX ? o.w : .04, oh, alongX ? .04 : o.w, 0x9fc4d8); B.box(ox, om, oz, alongX ? .06 : .08, oh, alongX ? .08 : .06, TRIM); }
+        else for (const sg of [-1, 1]) B.box(alongX ? ox + sg * (o.w / 2 + .04) : ox, om, alongX ? oz : oz + sg * (o.w / 2 + .04), alongX ? .08 : .4, oh, alongX ? .4 : .08, TRIM); }
       for (const yy of o.y0 > .1 ? [o.y0 - .05, o.y1 + .05] : [o.y1 + .05]) B.box(alongX ? cx + o.c : cx, y + yy, alongX ? cz : cz + o.c, alongX ? o.w + .3 : .5, .1, alongX ? .5 : o.w + .3, 0xece6da); // 창틀
     }
     piece(cur, L / 2, bot, h);
@@ -384,6 +387,12 @@ function buildWorld(seed, scene) {
     const { x, z, w, d, base: y } = b, nf = b.nf || 1, H = 3.2, FH = H + .24, h = nf > 1 ? H : b.h, col = b.col || (b.ware ? 0x8e989c : WALLS[Math.floor(rnd() * WALLS.length)]), roof = b.roof || (b.ware ? 0x56626b : ROOFS[Math.floor(rnd() * ROOFS.length)]), door = nf > 1 || b.ware ? 1 + Math.floor(rnd() * 3) : Math.floor(rnd() * 4);
     const top = nf > 1 ? y + nf * FH - .24 : y + h, fl = 0x8f8371, zi = z - d / 2 + .3, xs = x - w / 2 + 1.3, xe = xs + 6, n = 3 + Math.floor(w * d / 45);
     B.box(x, y + .03, z, w + .5, .1, d + .5, 0x8a8378);
+    { // 모서리 기둥, 층 사이 띠, 처마 띠, 굴뚝이나 옥상 설비
+      const bi = blds.indexOf(b), tc = b.ware ? 0x6b7479 : TRIM; for (const sx of [-1, 1]) for (const sz of [-1, 1]) B.box(x + sx * (w / 2 - .1), (y + top) / 2, z + sz * (d / 2 - .1), .36, top - y, .36, tc);
+      B.box(x, top - .13, z, w + .14, .26, d + .14, tc); for (let f = 1; f < nf; f++) B.box(x, y + f * FH - .12, z, w + .1, .2, d + .1, tc);
+      if (nf === 3 || b.ware || b.flat) { if (w > 7) { const ux = x + w * .22, uz = z - d * .2; B.box(ux, top + .24 + .35, uz, 1.3, .7, .9, 0x9aa0a6); B.box(ux, top + .24 + .72, uz, .9, .06, .6, 0x4a4f55); addCol(W, ux - .65, top + .24, uz - .45, ux + .65, top + .94, uz + .45); } }
+      else if (bi % 3 !== 1) { const ux = x + (bi % 2 ? .12 : -.12) * w, uz = z + d * .22; B.box(ux, top + .9, uz, .6, 1.5, .6, 0x8a5a4a); B.box(ux, top + 1.68, uz, .72, .08, .72, 0x5a3a30); }
+    }
     if (nf === 3 || b.ware || b.flat) { slab(x - w / 2 - .3, z - d / 2 - .3, x + w / 2 + .3, z + d / 2 + .3, top, roof); for (const s of [-1, 1]) { rail(x - w / 2 - .3, z + s * (d / 2 + .15) - .15, x + w / 2 + .3, z + s * (d / 2 + .15) + .15, top + .24); rail(x + s * (w / 2 + .15) - .15, z - d / 2, x + s * (w / 2 + .15) + .15, z + d / 2, top + .24); } } // 평지붕과 난간
     else for (let k = 0; k < 3; k++) { const rw = (w + .8) * (1 - k * .34), ry = top + k * .3; B.box(x, ry + .15, z, rw, .3, d + .8, k % 2 ? roof - 0x101010 : roof); addCol(W, x - rw / 2, ry, z - d / 2 - .4, x + rw / 2, ry + .3, z + d / 2 + .4); } // 계단식 박공지붕
     const sidePos = s => [s < 2, s < 2 ? x : (s === 2 ? x - w / 2 + .15 : x + w / 2 - .15), s < 2 ? (s === 0 ? z - d / 2 + .15 : z + d / 2 - .15) : z, s < 2 ? w : d];
@@ -511,6 +520,7 @@ function buildWorld(seed, scene) {
     for (let k = 0; k < len; k++) { if (rnd() < .12) continue; const sx = x + (ax ? k * 3 : 0), sz = z + (ax ? 0 : k * 3), h = hAt(W, sx, sz); if (h < 2) break; if (onRoad(sx, sz)) continue; solid(sx, h - 1.2, sz, ax ? 3 : .7, 2.5 + rnd() * .2, ax ? .7 : 3, 0x8d8a80); }
   }
   const bm = dual(B.mesh(null), new THREE.MeshLambertMaterial({ vertexColors: true, map: T.wall }), new THREE.MeshStandardMaterial({ vertexColors: true, map: T.wall, roughness: .9, metalness: 0 })); bm.castShadow = bm.receiveShadow = true; scene.add(bm);
+  scene.add(Bg.mesh(new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: .34, depthWrite: false })));
 
   // 나무, 바위, 덤불: 엄폐물이자 시야 가림막
   const trees = [], rocks = [], bushes = []; const clear = (x, z, pad) => !onRoad(x, z) && !W.sites.some(s => Math.hypot(s.x - x, s.z - z) < s.R + pad);
@@ -537,8 +547,11 @@ function buildWorld(seed, scene) {
   };
   const leafMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: T.leaf });
   chunked(trees, new THREE.CylinderGeometry(.22, .34, 3, 5), new THREE.MeshLambertMaterial({ color: 0x8a6846, map: T.bark }), t => { dm.position.set(t[0], t[1] + 1.5 * t[3], t[2]); dm.scale.setScalar(t[3]); dm.rotation.set(0, t[4] * 6, 0); });
-  chunked(trees, new THREE.ConeGeometry(2.3, 5.2, 7), leafMat, t => { dm.position.set(t[0], t[1] + 4.9 * t[3], t[2]); dm.scale.setScalar(t[3]); dm.rotation.set(0, t[4] * 6, 0); }, t => cc.setRGB(.2 + t[4] * .12, .42 + t[4] * .16, .22 + t[4] * .06).convertSRGBToLinear(), true);
-  W.leaf2 = chunked(trees, new THREE.ConeGeometry(1.6, 4.2, 7), leafMat, t => { dm.position.set(t[0], t[1] + 7.6 * t[3], t[2]); dm.scale.setScalar(t[3]); dm.rotation.set(0, t[4] * 6, 0); }, t => cc.setRGB(.24 + t[4] * .12, .5 + t[4] * .16, .25 + t[4] * .06).convertSRGBToLinear());
+  // 나무 두 종류: 층층이 진 침엽수(회전체 하나)와 둥근 활엽수.
+  const pines = trees.filter(t => t[4] >= .32), broad = trees.filter(t => t[4] < .32);
+  chunked(pines, new THREE.LatheGeometry([[.25, 2.3], [2.45, 2.3], [.95, 5.3], [1.75, 5.3], [.02, 9.3]].map(p => new THREE.Vector2(p[0], p[1] - 4.9)), 5), leafMat, t => { dm.position.set(t[0], t[1] + 4.9 * t[3], t[2]); dm.scale.setScalar(t[3]); dm.rotation.set(0, t[4] * 6, 0); }, t => cc.setRGB(.2 + t[4] * .12, .42 + t[4] * .16, .22 + t[4] * .06).convertSRGBToLinear(), true);
+  chunked(broad, new THREE.DodecahedronGeometry(1, 0), leafMat, t => { dm.position.set(t[0], t[1] + 5.1 * t[3], t[2]); dm.scale.set(2.6 * t[3], 2.1 * t[3], 2.6 * t[3]); dm.rotation.set(0, t[4] * 20, 0); }, t => cc.setRGB(.34 + t[4] * .5, .52 + t[4] * .3, .2 + t[4] * .1).convertSRGBToLinear(), true);
+  W.leaf2 = chunked(broad, new THREE.DodecahedronGeometry(1, 0), leafMat, t => { dm.position.set(t[0] + 1.1 * t[3], t[1] + 6.5 * t[3], t[2] + .5 * t[3]); dm.scale.setScalar(1.6 * t[3]); dm.rotation.set(0, t[4] * 9, 0); }, t => cc.setRGB(.38 + t[4] * .5, .56 + t[4] * .3, .22 + t[4] * .1).convertSRGBToLinear());
   for (const t of trees) addCol(W, t[0] - .3, t[1] - 1, t[2] - .3, t[0] + .3, t[1] + 4, t[2] + .3);
   chunked(rocks, new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0x9c9a94, map: T.wall }), r => { dm.position.set(r[0], r[1] + r[3] * .25, r[2]); dm.scale.set(r[3], r[3] * .7, r[3]); dm.rotation.set(0, r[4], 0); }, null, true);
   for (const r of rocks) { const e = r[3] * .7; addCol(W, r[0] - e, r[1] - 1, r[2] - e, r[0] + e, r[1] + r[3] * .75, r[2] + e); }
