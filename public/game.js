@@ -137,6 +137,7 @@ function itemMesh(def) {
       add(.24, .08, .09, K, -.16, 0, L * .22, false); add(.22, .08, .11, 0xffc23a, -.15, 0, -L * .05);
       if (d.slot !== 'side') add(.2, .08, .26, 0x6b4a2e, -.04, 0, L * .5 + .1, false);
       if (d.type === 'sr' || d.type === 'dmr') add(.07, .07, .3, 0x19d3c5, .09, 0, 0); break; }
+    case 'util': if (d.k === 'fuel') { add(.3, .36, .18, 0xc8312b, 0, .1, 0); add(.08, .08, .08, 0x22252b, .08, .32, 0, false); } else { cyl(.05, .34, 0xff8a1e, .08); cyl(.06, .08, 0x22252b, .26); } break;
     case 'melee': add(.06, .05, .5, 0x6b4a2e, 0, 0, -.22, false); if (d.k === 'pan') add(.3, .06, .3, 0xc8ccd2, 0, 0, .18); else add(d.k === 'blade' ? .12 : .07, .04, .55, d.k === 'blade' ? 0xdfe5ea : 0xd04a4a, 0, 0, .28); break;
     case 'ammo': add(.34, .2, .22, d.col, 0, .02, 0); add(.36, .05, .24, 0x22252b, 0, .13, 0, false); add(.1, .04, .06, 0x22252b, 0, .17, 0, false); break;
     case 'heal': { const s = d.k === 'bandage' ? .2 : d.k === 'aid' ? .32 : .42, c = d.k === 'medkit' ? 0xff7b2e : 0xf2efe6, r = d.k === 'medkit' ? 0xffffff : 0xe02020; add(s, .2, s, c, 0, .02, 0); add(s * .75, .03, s * .25, r, 0, .13, 0); add(s * .25, .03, s * .75, r, 0, .13, 0); break; }
@@ -145,7 +146,7 @@ function itemMesh(def) {
     case 'helm': { const o = new THREE.Mesh(GEOS.helm || (GEOS.helm = new THREE.SphereGeometry(.2, 12, 6, 0, 6.283, 0, 1.6)), lam(LVC[d.lvl], true)); o.position.y = -.06; g.add(o); add(.3, .04, .12, 0x22252b, 0, -.05, .18, false); break; }
     case 'pack': add(.38, .46, .22, LVC[d.lvl], 0, .15, 0); add(.26, .18, .1, 0x22252b, 0, .08, .15, false); add(.4, .08, .24, 0x22252b, 0, .36, 0, false); break;
     case 'att': if (d.as === 'scope') { const o = cyl(.05, .3 + (d.zoom > 2 ? .14 : 0), 0x19d3c5, .02); o.rotation.x = Math.PI / 2; add(.05, .08, .08, 0x22252b, 0, -.05, 0, false); } else if (d.as === 'muz') { cyl(.045, .3, 0x19d3c5, .02).rotation.x = Math.PI / 2; } else if (d.as === 'mag') { add(.07, .3, .12, 0x19d3c5, 0, .07, 0); } else { add(.07, .24, .08, 0x19d3c5, 0, .04, 0); add(.12, .05, .12, 0x22252b, 0, .17, 0, false); } break;
-    default: { const o = new THREE.Mesh(GEOS.nade || (GEOS.nade = new THREE.SphereGeometry(.1, 10, 8)), lam(d.k === 'smoke' ? 0xaab3bb : 0x4f8a3a, true)); g.add(o); add(.06, .08, .06, 0x22252b, 0, .12, 0, false); }
+    default: { const o = new THREE.Mesh(GEOS.nade || (GEOS.nade = new THREE.SphereGeometry(.1, 10, 8)), lam(d.k === 'smoke' ? 0xaab3bb : d.k === 'fire' ? 0xd9622b : d.k === 'flash' ? 0xe8e8f0 : 0x4f8a3a, true)); g.add(o); add(.06, .08, .06, 0x22252b, 0, .12, 0, false); }
   }
   return g;
 }
@@ -160,6 +161,8 @@ function spawnLoot(prefix, pos, list) { list.forEach((e, i) => { const a = i * 2
 function dropLocal(def, n, extra) { const a = Math.random() * 6.28; addItem('L' + (M.lseq++), def, n, me.pos.x + Math.cos(a), me.pos.y, me.pos.z + Math.sin(a), extra); }
 
 // ---------- 매치 시작/종료 ----------
+// 탈것 세 가지: 승용차(무난), 버기(빠르고 약함), 트럭(느리고 튼튼함). 도로 위에서는 더 빨리 달린다.
+const VT = [{ n: '승용차', max: 25, acc: 14, turn: 1.5, hp: 100 }, { n: '버기', max: 31, acc: 19, turn: 1.9, hp: 65 }, { n: '트럭', max: 19, acc: 9, turn: 1.15, hp: 190 }];
 function planePos(t, out) { const p = W.plane, k = clamp((t - T_PLANE) / p.dur, 0, 1); return (out || new V3()).set(p.sx + p.dx * p.len * k, p.alt, p.sz + p.dz * p.len * k); }
 function clearMatch() {
   if (scene) scene.traverse(o => { if (o.geometry && !Object.values(GEOS).includes(o.geometry)) o.geometry.dispose(); });
@@ -167,7 +170,7 @@ function clearMatch() {
 }
 function startMatch(o) {
   clearMatch();
-  M = { ts: o.ts || 1, tm: o.tm || [], teams: {}, team: null, smokes: [], mySmokes: [], id: o.id, seed: o.seed, nb: o.nb, df: o.df || 1, solo: !!o.solo, t0: now() - o.t, t: o.t, over: false, host: !!o.solo || S.admin, spect: S.admin && !o.solo && !S.hostPlay, hitSeq: 0, myHits: [], hostHits: [], lastSeq: {}, picked: [], gone: new Set(), kills: 0, total: 0, lseq: 0, botsSynced: false, drops: [false, false], zone: null, mark: null };
+  M = { ts: o.ts || 1, tm: o.tm || [], teams: {}, team: null, smokes: [], areas: [], flashT: 0, mySmokes: [], id: o.id, seed: o.seed, nb: o.nb, df: o.df || 1, solo: !!o.solo, t0: now() - o.t, t: o.t, over: false, host: !!o.solo || S.admin, spect: S.admin && !o.solo && !S.hostPlay, hitSeq: 0, myHits: [], hostHits: [], lastSeq: {}, picked: [], gone: new Set(), kills: 0, total: 0, lseq: 0, botsSynced: false, drops: [], zone: null, mark: null };
   for (const e of M.tm) if (Array.isArray(e)) M.teams[e[0]] = e[1];
   scene = new THREE.Scene(); scene.background = new THREE.Color(0xc6dcea); scene.fog = new THREE.Fog(0xcfe0ea, 320, 2000);
   scene.add(new THREE.HemisphereLight(0xd6e8ff, 0x8a8068, 1.0)); sun = new THREE.DirectionalLight(0xfff0d0, 2.4); scene.add(sun, sun.target);
@@ -182,8 +185,11 @@ function startMatch(o) {
   W.vehSpots.forEach((s, i) => {
     const g = new THREE.Group(), c = [0xd2553f, 0x3f7fd2, 0xe0b23a, 0x5a9c5a][i % 4]; g.rotation.order = 'YXZ';
     const mk = (x, y, z, m, px, py, pz) => { const o = new THREE.Mesh(geo(x, y, z), m); o.position.set(px, py, pz); g.add(o); };
-    mk(1.9, .6, 3.8, lam(c), 0, .75, 0); mk(1.7, .6, 1.8, lam(0x2a2e35), 0, 1.35, .3); for (const wx of [-1, 1]) for (const wz of [-1.2, 1.2]) mk(.35, .8, .8, lam(0x1c1c1c), wx, .4, wz);
-    const v = { id: i, pos: new V3(s[0], hAt(W, s[0], s[1]), s[1]), tpos: null, yaw: i * 1.7, speed: 0, driver: null, mesh: g, fuel: 35 + 65 * hash2(i, 21, o.seed), dmgMine: 0, dmgBy: {}, hp: 100, dead: false }; g.position.copy(v.pos); g.rotation.y = v.yaw; g.traverse(q => { q.castShadow = true; }); scene.add(g); vehicles.push(v);
+    const kind = [0, 1, 0, 2][i % 4], vt = VT[kind], dk = lam(0x2a2e35), tire = lam(0x1c1c1c);
+    if (kind === 1) { mk(1.6, .35, 3.1, lam(c), 0, .62, 0); mk(1.5, .08, .08, dk, 0, 1.6, .5); for (const sx of [-.72, .72]) { mk(.08, 1, .08, dk, sx, 1.1, .5); mk(.08, .08, 1.3, dk, sx, 1.58, -.1); mk(.08, .9, .08, dk, sx, 1.15, -.75); } mk(.9, .3, .5, dk, 0, .9, .9); for (const wx of [-.95, .95]) for (const wz of [-1.05, 1.05]) mk(.4, .9, .9, tire, wx, .45, wz); }
+    else if (kind === 2) { mk(2.2, .7, 5.2, lam(c), 0, .95, 0); mk(2.1, 1, 1.7, dk, 0, 1.8, -1.6); for (const sx of [-1.05, 1.05]) mk(.1, .7, 3.2, lam(c), sx, 1.65, 1); mk(2.2, .7, .1, lam(c), 0, 1.65, 2.55); for (const wx of [-1.15, 1.15]) for (const wz of [-1.7, 0, 1.7]) mk(.4, 1, 1, tire, wx, .5, wz); }
+    else { mk(1.9, .6, 3.8, lam(c), 0, .75, 0); mk(1.7, .6, 1.8, dk, 0, 1.35, .3); for (const wx of [-1, 1]) for (const wz of [-1.2, 1.2]) mk(.35, .8, .8, tire, wx, .4, wz); }
+    const v = { id: i, pos: new V3(s[0], hAt(W, s[0], s[1]), s[1]), tpos: null, yaw: i * 1.7, speed: 0, driver: null, mesh: g, fuel: 35 + 65 * hash2(i, 21, o.seed), dmgMine: 0, dmgBy: {}, hp: vt.hp, vt, dead: false }; g.position.copy(v.pos); g.rotation.y = v.yaw; g.traverse(q => { q.castShadow = true; }); scene.add(g); vehicles.push(v);
   });
   M.dropMesh = W.drops.map(() => { const g = new THREE.Group(); const b = new THREE.Mesh(geo(1.6, 1.4, 1.6), lam(0xd43b3b)); b.position.y = .7; g.add(b); const s = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, 120, 6), new THREE.MeshBasicMaterial({ color: 0xff4040, transparent: true, opacity: .35, depthWrite: false })); s.position.y = 60; g.add(s); g.visible = false; scene.add(g); return g; });
   if (!M.spect) {
@@ -309,10 +315,10 @@ function pushPresence(force) {
   if (!S.room) return; const t = now(); if (!force && t - (pushPresence.t || 0) < .1) return; pushPresence.t = t;
   let p; const clr = { p: null, a: null, s: null, c: null, w: null, hp: null, k: null, f: null, ft: null, h: null, pk: null, v: null, d: null, z: null, g: null, bots: null, bh: null, pm: null, pg: null, kd: null, rv: null, sm: null, vd: null };
   const pm = S.admin ? S.peers.filter(q => S.ping[q.peer] != null).slice(0, 60).map(q => [q.peer, S.ping[q.peer]]) : null;
-  if (M && !M.solo && M.spect) p = Object.assign(clr, { n: '관리자', r: 'a', m: M.id, bots: bots.map(b => [r1(b.pos.x), r1(b.pos.y), r1(b.pos.z), r1(b.yaw), b.alive ? STC[b.state] + (b.crouch ? 8 : 0) : 0, b.wIdx, b.fseq % 1000]), bh: M.hostHits, follow: spec.target && actors.has(spec.target) ? { of: spec.target } : { none: 1 }, pm });
+  if (M && !M.solo && M.spect) p = Object.assign(clr, { n: '관리자', r: 'a', m: M.id, bots: bots.map(b => [r1(b.pos.x), r1(b.pos.y), r1(b.pos.z), r1(b.yaw), b.alive ? STC[b.state] + (b.crouch ? 8 : 0) : 0, b.wIdx, b.fseq % 1000, b.kills | 0]), bh: M.hostHits, follow: spec.target && actors.has(spec.target) ? { of: spec.target } : { none: 1 }, pm });
   else if (M && !M.solo && me) p = { n: S.name, r: 'p', m: M.id, p: [r1(me.pos.x), r1(me.pos.y), r1(me.pos.z)], a: [r2(me.yaw), r2(me.pitch)], s: STC[me.state], c: me.prone ? 2 : me.crouch ? 1 : 0, w: me.wIdx, hp: Math.ceil(me.hp), k: M.kills, f: me.shotSeq, ft: me.lastShot, h: M.myHits, pk: M.picked, v: me.veh ? [me.veh.id, r1(me.veh.pos.x), r1(me.veh.pos.y), r1(me.veh.pos.z), r2(me.veh.yaw)] : null, d: me.death, z: Math.round(camera.fov), g: me.gear, bots: null, bh: null, pg: S.pg || null, kd: me.state === 'down' ? me.downBy : null, rv: me.rv || null, sm: M.mySmokes, vd: vehicles.filter(v => v.dmgMine > 0).map(v => [v.id, Math.round(v.dmgMine)]) };
   else p = Object.assign(clr, { n: S.admin && !S.hostPlay ? '관리자' : S.name, r: S.admin && !S.hostPlay ? 'a' : S.joined ? 'p' : '-', m: 0, solo: M && M.solo ? 1 : 0, pm, pg: S.admin ? null : S.pg || null });
-  if (M && !M.solo && M.host && !M.spect && me) Object.assign(p, { bots: bots.map(b => [r1(b.pos.x), r1(b.pos.y), r1(b.pos.z), r1(b.yaw), b.alive ? STC[b.state] + (b.crouch ? 8 : 0) : 0, b.wIdx, b.fseq % 1000]), bh: M.hostHits, pm }); // 연습 방 방장은 직접 뛰면서 봇도 돌린다
+  if (M && !M.solo && M.host && !M.spect && me) Object.assign(p, { bots: bots.map(b => [r1(b.pos.x), r1(b.pos.y), r1(b.pos.z), r1(b.yaw), b.alive ? STC[b.state] + (b.crouch ? 8 : 0) : 0, b.wIdx, b.fseq % 1000, b.kills | 0]), bh: M.hostHits, pm }); // 연습 방 방장은 직접 뛰면서 봇도 돌린다
   S.room.presence(p).catch(() => { });
 }
 function syncPeer(peer) {
@@ -334,7 +340,7 @@ function syncPeer(peer) {
   }
   if (st === 'down' && a.state !== 'down') { const kd = pr.kd || {}; feed(kd.bn ? String(kd.bn).slice(0, 14) : null, a.name, '기절'); }
   a.state = st;
-  if (Array.isArray(pr.sm)) for (const e of pr.sm) if (Array.isArray(e)) addSmoke(+e[0] || 0, +e[1] || 0, +e[2] || 0, +e[3] || 0, id + '_' + e[3]);
+  if (Array.isArray(pr.sm)) for (const e of pr.sm) if (Array.isArray(e)) addArea(clamp(+e[4] | 0, 0, 3), +e[0] || 0, +e[1] || 0, +e[2] || 0, +e[3] || 0, id + '_' + e[3], false, id, a.name);
   if (Array.isArray(pr.vd)) for (const e of pr.vd) if (Array.isArray(e) && vehicles[e[0]]) vehicles[e[0]].dmgBy[id] = clamp(+e[1] || 0, 0, 1000);
   if (Array.isArray(pr.pk)) for (const k of pr.pk) if (!M.gone.has(k)) removeItem(k);
   if (Array.isArray(pr.v) && vehicles[pr.v[0]]) { const v = vehicles[pr.v[0]]; if (!me || me.veh !== v) { v.driver = id; v.tpos = new V3(pr.v[1], pr.v[2], pr.v[3]); v.tyaw = pr.v[4]; } } else for (const v of vehicles) if (v.driver === id) v.driver = null;
@@ -355,7 +361,7 @@ function syncHostBots(arr) {
   arr.slice(0, 40).forEach((e, i) => {
     if (!Array.isArray(e)) return; let b = bots[i];
     if (!b) { b = bots[i] = { idx: i, id: 'b' + i, name: botName(i), kind: 'bot', pos: new V3(e[0], e[1], e[2]), tpos: new V3(), yaw: 0, alive: true, state: 'plane', wIdx: -1, fseq: e[6], crouch: false, gear: [1, 1, 1], spd: 0, model: makeHuman([0x8a5a3c, 0x6b6f8a, 0x7a3c5a, 0x4f6b3c, 0x8a7a3c][i % 5]) }; b.model.visible = false; scene.add(b.model); }
-    b.tpos.set(e[0], e[1], e[2]); b.tyaw = e[3]; const st = e[4] & 7;
+    b.tpos.set(e[0], e[1], e[2]); b.tyaw = e[3]; b.kills = e[7] | 0; const st = e[4] & 7;
     if (st === 0) { if (b.alive) { b.alive = false; b.model.visible = false; spawnLoot(b.id, b.tpos, botLoot(i, b.wIdx)); } return; }
     b.state = STN[st]; b.crouch = !!(e[4] & 8); b.wIdx = ITEMS[e[5]] ? e[5] : -1;
     if (e[6] !== b.fseq) { b.fseq = e[6]; if (b.wIdx >= 0) { const o = eyeOf(b); tracer(o, o.clone().add(new V3(-Math.sin(b.yaw) * 60, 0, -Math.cos(b.yaw) * 60))); shotSound(b.pos, ITEMS[b.wIdx]); } }
@@ -419,6 +425,7 @@ function renderLobby() {
   else st = S.joined ? '관리자가 시작하면 모두 동시에 출발합니다.' : '닉네임을 정하고 입장하세요.';
   if (window.PRACTICE) st = '봇 수와 난이도를 고르고 시작하세요.';
   if (S.note && now() < S.noteT) st = S.note;
+  { const be = $('lbBest'); if (be) be.textContent = bestText(); }
   setText('lbStatus', st); $('btnStart').disabled = !S.room; $('btnAdmin').textContent = S.admin ? '학생으로 참가하기' : '관리자 모드';
 }
 function initLobby() {
@@ -483,14 +490,26 @@ function dieMe(byId, byName, wname) {
   me.hp = 0; me.alive = false; me.state = 'dead'; me.model.visible = false; if (me.veh) { me.veh.driver = null; me.veh = null; }
   const loot = []; for (const w of me.weapons) if (w) loot.push([w.d, 1]); if (me.melee != null) loot.push([me.melee, 1]); if (me.vest) loot.push([me.vest.def, Math.ceil(me.vest.dur)]); if (me.helm) loot.push([me.helm.def, Math.ceil(me.helm.dur)]); if (me.pack) loot.push([IDX['pack' + me.pack], 1]);
   for (const k in me.bag) if (loot.length < 16) loot.push([+k, me.bag[k]]);
-  me.death = { by: byId, bn: byName, w: wname, loot }; M.watch = byId; feed(byName, me.name, wname);
+  me.deadT = M.t; me.death = { by: byId, bn: byName, w: wname, loot }; M.watch = byId; feed(byName, me.name, wname);
   const kb = actorById(byId); if (kb && kb.kind === 'bot' && M.host) kb.kills++;
   endScreen(false, aliveCount() + 1, byName ? byName + '의 ' + wname + '에 탈락' : wname + '에 탈락'); pushPresence(true);
 }
+// 기록판: 이번 판 참가자 전원의 순위, 킬, 생존 시간. 결과 창 안에 그린다.
+function bestText() { try { const b = JSON.parse(localStorage.getItem('rf_best') || '{}'); return b.g ? '내 기록 · ' + b.g + '판 · 우승 ' + (b.w | 0) + '회 · 최고 순위 #' + b.r + ' · 최다 ' + (b.k | 0) + '킬' : ''; } catch (e) { return ''; } }
+function drawBoard() {
+  let el = $('resBoard'); if (!el) { el = document.createElement('div'); el.id = 'resBoard'; el.style.cssText = 'max-height:36vh;overflow:auto;margin:10px 0;text-align:left;font-variant-numeric:tabular-nums;min-width:min(420px,80vw)'; $('resNote').after(el); }
+  const l = []; if (me) l.push(me); for (const a of actors.values()) l.push(a); for (const b of bots) if (b) l.push(b);
+  l.sort((a, b) => (b.alive - a.alive) || ((b.deadT || 0) - (a.deadT || 0)));
+  const t = document.createElement('table'), cell = (tr, s, al) => { const c = document.createElement('td'); c.textContent = s; c.style.cssText = 'padding:3px 8px;border-top:1px solid rgba(255,255,255,.14);text-align:' + (al || 'left'); tr.append(c); return c; }; t.style.cssText = 'width:100%;border-collapse:collapse;font-size:13px';
+  const h = t.insertRow(); for (const s of ['순위', '이름', '킬', '생존']) cell(h, s, s === '이름' ? 'left' : 'right').style.color = '#9fb0ad';
+  l.forEach((a, i) => { const r = t.insertRow(); if (a === me) r.style.color = '#ffb629'; cell(r, '#' + (i + 1), 'right'); cell(r, a.name + (a === me ? ' (나)' : '') + (M.ts > 1 ? ' · ' + teamLabel(teamOf(a)) : '')); cell(r, a === me ? M.kills : a.kills != null ? a.kills : '–', 'right'); cell(r, a.alive ? '생존 중' : fmtT(Math.max(0, (a.deadT || M.t) - T_PLANE)), 'right'); });
+  const p = document.createElement('p'); p.textContent = bestText(); p.style.cssText = 'margin:8px 0 0;font-size:12px;color:#9fb0ad;text-align:center'; el.replaceChildren(t, p);
+}
 function endScreen(win, rank, why) {
+  if (!M.recDone) { M.recDone = true; try { const b = JSON.parse(localStorage.getItem('rf_best') || '{}'); b.g = (b.g | 0) + 1; if (win) b.w = (b.w | 0) + 1; b.k = Math.max(b.k | 0, M.kills); b.r = Math.min(b.r || 999, rank); localStorage.setItem('rf_best', JSON.stringify(b)); } catch (e) { } }
   M.over = true; if (document.pointerLockElement) document.exitPointerLock(); invOpen = mapOpen = false; show('inv', false); show('bigmap', false);
   setText('resTitle', win ? (M.ts > 1 ? '팀 우승!' : '최후의 생존자!') : '탈락'); setText('resRank', '#' + rank + ' / ' + M.total); setText('resInfo', M.kills + '킬 · 생존 ' + fmtT(Math.max(0, M.t - T_PLANE)) + (why ? ' · ' + why : ''));
-  setText('resNote', M.solo ? '' : '관리자가 다음 판을 시작하면 자동으로 참가합니다.'); show('btnAgain', M.solo); $('btnLobby').textContent = window.PRACTICE ? '처음 화면으로' : M.solo ? '대기실로' : '닫고 지켜보기'; show('result', true);
+  setText('resNote', M.solo ? '' : S.hostPlay ? 'K를 누르면 이 창을 닫고 계속 지켜볼 수 있습니다.' : '관리자가 다음 판을 시작하면 자동으로 참가합니다. K로 기록판을 다시 엽니다.'); show('btnAgain', M.solo); $('btnLobby').textContent = window.PRACTICE ? '처음 화면으로' : M.solo ? '대기실로' : S.hostPlay ? '판 끝내고 대기실로' : '닫고 지켜보기'; show('result', true); drawBoard();
 }
 function aliveCount() { let n = me && me.alive ? 1 : 0; for (const a of actors.values()) if (a.alive) n++; for (const b of bots) if (b.alive) n++; return n; }
 function buildTargets() { const l = []; if (me && me.alive) l.push(me); for (const a of actors.values()) if (a.alive) l.push(a); for (const b of bots) if (b.alive) l.push(b); M.targets = l; }
@@ -521,7 +540,7 @@ function tryFire(first) {
   if (w.mag <= 0) { if (first) { beep(200, .04, .05); startReload(); } return; }
   w.mag--; me.fireT = 60 / def.rpm; me.heal = null;
   const moving = Math.hypot(me.vel.x, me.vel.z) > 1.5, o = camera.position.clone(), f = fwdOf(me.yaw, me.pitch), right = new V3(Math.cos(me.yaw), 0, -Math.sin(me.yaw)), up = new V3().crossVectors(right, f);
-  let sp = def.spread * (me.ads ? .3 : 1) * (me.prone ? .55 : me.crouch ? .8 : 1) * (moving ? 1.5 : 1) * (me.onGround ? 1 : 2.5) + me.bloom; if (w.atts.grip != null) sp *= .8; if (w.atts.scope != null && me.ads) sp *= .8;
+  let sp = def.spread * (me.ads ? .3 : 1) * (me.prone ? .55 : me.crouch ? .8 : 1) * (moving ? 1.5 : 1) * (me.onGround ? 1 : 2.5) + me.bloom; if (w.atts.grip != null) sp *= .8; if (w.atts.scope != null && me.ads) sp *= .8; if (w.atts.rail != null && !me.ads) sp *= .6; if (w.atts.muz === IDX.choke) sp *= .65;
   const tan = Math.tan(sp * Math.PI / 180);
   for (let i = 0; i < (def.pellets || 1); i++) { // 탄은 속도를 갖고 날아가며 중력으로 떨어진다
     const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * tan, d = f.clone().addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize();
@@ -529,15 +548,45 @@ function tryFire(first) {
     fx.push({ type: 'bullet', m: l, p: o.clone(), v: d.multiplyScalar(VEL[def.type]), t: 3, dist: 0, def, wd: w.d });
   }
   const end = o.clone().addScaledVector(f, Math.min(def.range, rayWorld(W, o, f, def.range)));
-  const quiet = w.atts.muz != null; shotSound(me.pos, def, quiet); me.shotSeq++; me.lastShot = [r1(end.x), r1(end.y), r1(end.z)];
-  const rc = def.recoil * (me.ads ? .8 : 1) * (w.atts.grip != null ? .75 : 1) * (me.prone ? .6 : me.crouch ? .85 : 1); me.pitch = Math.min(1.5, me.pitch + rc * .011); me.yaw += (Math.random() - .5) * rc * .009; me.bloom = Math.min(3, me.bloom + def.recoil * .25);
+  const quiet = w.atts.muz === IDX.supp; shotSound(me.pos, def, quiet); me.shotSeq++; me.lastShot = [r1(end.x), r1(end.y), r1(end.z)];
+  const rc = def.recoil * (me.ads ? .8 : 1) * (w.atts.grip != null ? .75 : 1) * (w.atts.muz === IDX.comp ? .72 : 1) * (w.atts.stock != null ? .88 : 1) * (me.prone ? .6 : me.crouch ? .85 : 1); me.pitch = Math.min(1.5, me.pitch + rc * .011); me.yaw += (Math.random() - .5) * rc * .009; me.bloom = Math.min(3, me.bloom + def.recoil * (w.atts.stock != null ? .17 : .25));
   if (M.host) alertBots(me, quiet ? 40 : 150);
   if (w.mag <= 0 && me.bag[IDX[def.ammo]]) startReload();
 }
 function throwNade(kind) {
-  if (!me.alive || me.state !== 'ground' || !me.bag[kind]) return; addBag(kind, -1); const smoke = kind === IDX.smoke;
-  const m = new THREE.Mesh(geo(.18, .22, .18), lam(smoke ? 0x9aa3ab : 0x4a6b3a)), f = fwdOf(me.yaw, me.pitch + .25); m.position.copy(eyeOf(me)); scene.add(m);
-  fx.push({ type: 'nade', m, v: f.multiplyScalar(19), t: smoke ? 2 : 3.2, smoke }); toast(smoke ? '연막탄 투척' : '수류탄 투척');
+  if (!me.alive || me.state !== 'ground') return; if (!me.bag[kind]) { toast(ITEMS[kind].name + '이(가) 없습니다'); return; } addBag(kind, -1);
+  const nk = kind === IDX.smoke ? 0 : kind === IDX.fire ? 1 : kind === IDX.flash ? 2 : -1; // -1: 파쇄 수류탄
+  const m = new THREE.Mesh(geo(.18, .22, .18), lam([0x4a6b3a, 0x9aa3ab, 0xd9622b, 0xe8e8f0][nk + 1])), f = fwdOf(me.yaw, me.pitch + .25); m.position.copy(eyeOf(me)); scene.add(m);
+  fx.push({ type: 'nade', m, v: f.multiplyScalar(19), t: [3.2, 2, 6, 1.8][nk + 1], nk }); toast(ITEMS[kind].name + ' 투척');
+}
+// 지역 효과(연막 0, 불 1, 섬광 2, 보급 신호 3): 던진 사람의 presence 목록으로 모두에게 전해지고, 피해는 각자 자기 몫만 계산한다.
+function addArea(kind, x, y, z, t0, key, mine, byId, byName) {
+  if (mine) { M.mySmokes.push([r1(x), r1(y), r1(z), r1(t0), kind]); if (M.mySmokes.length > 6) M.mySmokes.shift(); }
+  if (kind === 0) return addSmoke(x, y, z, t0, key);
+  if (M.areas.some(q => q.key === key)) return; const q = { kind, x, y, z, t0, key, by: byId, bn: byName, tick: 0 };
+  if (kind === 1) { if (M.t - t0 > 9) return; const g = new THREE.Group(), mat = new THREE.MeshBasicMaterial({ color: 0xff7a1e, transparent: true, opacity: .75, depthWrite: false }); const d = new THREE.Mesh(GEOS.fireD || (GEOS.fireD = new THREE.CylinderGeometry(4.5, 4.5, .12, 20)), mat); g.add(d); for (let i = 0; i < 9; i++) { const c = new THREE.Mesh(GEOS.fireC || (GEOS.fireC = new THREE.ConeGeometry(.55, 1.9, 6)), mat), a = i * 2.4, r = i ? 1.2 + (i % 3) * 1.1 : 0; c.position.set(Math.cos(a) * r, .95, Math.sin(a) * r); g.add(c); } g.position.set(x, y + .1, z); scene.add(g); q.m = g; }
+  else if (kind === 2) { if (M.t - t0 > 4) return; const p = new V3(x, y + .5, z); boomFx(p); beep(2400, .5, .06);
+    if (me && me.alive && !M.spect) { const e = eyeOf(me), d = p.clone().sub(e), len = d.length(); if (len < 18 && rayWorld(W, e, d.clone().divideScalar(len || 1), len) >= len - .6) M.flashT = M.t + (d.divideScalar(len || 1).dot(fwdOf(me.yaw, me.pitch)) > .15 ? 4 : 1.6) * clamp(1.4 - len / 18, .4, 1); }
+    if (M.host) for (const b of bots) if (b.alive && b.pos.distanceTo(p) < 15) { b.target = null; b.nextShot = 4.5; }
+    return; }
+  else if (kind === 3) { const g = new THREE.Group(), b = new THREE.Mesh(geo(1.6, 1.4, 1.6), lam(0xe08a1e)); b.position.y = .7; g.add(b); const s = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, 120, 6), new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: .35, depthWrite: false })); s.position.y = 60; g.add(s); scene.add(g); q.m = g; if (M.t - t0 < 3 && !mine) toast(byName + ' 님이 보급 상자를 불렀습니다'); }
+  M.areas.push(q);
+}
+function updateAreas(dt) {
+  for (let i = M.areas.length - 1; i >= 0; i--) { const q = M.areas[i], age = M.t - q.t0;
+    if (q.kind === 1) { if (age > 9) { scene.remove(q.m); M.areas.splice(i, 1); continue; } q.m.scale.set(1, .8 + .3 * Math.sin(M.t * 14 + i), 1); q.tick -= dt; if (q.tick > 0) continue; q.tick = .5;
+      const inF = c => c.alive && (c.state === 'ground' || c.state === 'down') && Math.hypot(c.pos.x - q.x, c.pos.z - q.z) < 4.6 && Math.abs(c.pos.y - q.y) < 2.5;
+      if (me && inF(me)) hurtMe(13, false, q.by, q.by === me.id ? null : q.bn, '화염병', null);
+      if (M.host) for (const b of bots) if (inF(b)) damageBot(b, 13, false, q.by, q.bn, IDX.fire); }
+    else if (q.kind === 3) { const y = Math.max(q.y, q.y + 220 - age * 9); q.m.position.set(q.x, y, q.z); if (y <= q.y && !q.done) { q.done = true; spawnLoot('s' + q.key, new V3(q.x + 1.8, q.y, q.z), [[IDX.lynx, 1], [IDX.a762, 40], [IDX.vest3, 250], [IDX.helm3, 230], [IDX.x3, 1], [IDX.comp, 1], [IDX.aid, 2], [IDX.adren, 1]]); } }
+  }
+  const fl = $('flashfx'); if (fl) fl.style.opacity = M.flashT > M.t ? Math.min(1, (M.flashT - M.t) / 1.2) : 0;
+}
+// 가방에서 쓰는 도구: 연료통은 타고 있거나 바로 옆의 차량에 연료를 넣고, 보급 신호기는 그 자리로 보급 상자를 부른다.
+function useUtil(k) {
+  if (!me.alive || !me.bag[k]) return;
+  if (k === IDX.fuel) { const v = me.veh || vehicles.find(v => !v.dead && v.pos.distanceTo(me.pos) < 4.5); if (!v) return toast('차량에 타거나 차량 옆에서 사용하세요'); if (v.fuel > 85) return toast('연료가 충분합니다'); v.fuel = Math.min(100, v.fuel + 60); addBag(k, -1); toast('연료를 채웠습니다'); beep(520, .12, .05); }
+  else if (k === IDX.signal) { if (me.state !== 'ground') return; if (rayCols(W, new V3(me.pos.x, me.pos.y + 1.9, me.pos.z), UP, 40) < 40) return toast('하늘이 보이는 곳에서 사용하세요'); addBag(k, -1); const t0 = r1(M.t); addArea(3, r1(me.pos.x), r1(hAt(W, me.pos.x, me.pos.z)), r1(me.pos.z), t0, me.id + '_' + t0, true, me.id, me.name); center('보급 신호기 사용! 25초쯤 뒤 이 자리에 상자가 내려옵니다', 4); pushPresence(true); }
 }
 // 연막: 20초 동안 시야를 가리고 봇의 시선도 막는다. 다른 접속자에게는 presence로 전달된다.
 function addSmoke(x, y, z, t0, key, mine) {
@@ -545,7 +594,6 @@ function addSmoke(x, y, z, t0, key, mine) {
   const g = new THREE.Group(), mat = new THREE.MeshLambertMaterial({ color: 0xc9ced3, transparent: true, opacity: .96 }), sg = GEOS.smoke || (GEOS.smoke = new THREE.SphereGeometry(1, 8, 6));
   for (let i = 0; i < 9; i++) { const o = new THREE.Mesh(sg, mat), a = i * 2.4; o.position.set(Math.cos(a) * (i ? 3 : 0), 1.6 + (i % 3) * 1.1, Math.sin(a) * (i ? 3 : 0)); o.scale.setScalar(2.6 + (i % 2)); g.add(o); }
   g.position.set(x, y, z); scene.add(g); M.smokes.push({ x, y: y + 2, z, t0, key, m: g });
-  if (mine) { M.mySmokes.push([r1(x), r1(y), r1(z), r1(t0)]); if (M.mySmokes.length > 3) M.mySmokes.shift(); }
 }
 function boomFx(p) {
   const s = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffa23a, transparent: true, opacity: .8 })); s.position.copy(p); scene.add(s); fx.push({ type: 'boom', m: s, t: .45 });
@@ -563,6 +611,7 @@ function bombard() {
     if (M.t - tn < 4) { center('포격 경보! 지도의 붉은 원에서 벗어나거나 건물 안으로 피하세요', 4); beep(440, .4, .08); }
   }
   const b = M.bz;
+  if (me && me.alive && !M.spect && Math.hypot(me.pos.x - b.x, me.pos.z - b.z) < BZ_R && M.t - (b.warn || 0) > 5) { b.warn = M.t; toast('포격 구역 안입니다! 건물 안이나 붉은 원 밖으로 피하세요'); }
   while (b.k < 58 && tn + 4 + b.k * .5 <= M.t) {
     const a = hash2(n * 100 + b.k, 13, M.seed) * 6.283, d = Math.sqrt(hash2(n * 100 + b.k, 14, M.seed)) * BZ_R, x = b.x + Math.cos(a) * d, zz = b.z + Math.sin(a) * d, p = new V3(x, hAt(W, x, zz), zz); b.k++;
     if (p.y < -2) continue; boomFx(p);
@@ -596,7 +645,7 @@ function jumpOut() { me.state = 'fall'; me.vel.set(W.plane.dx * 30, -5, W.plane.
 
 function updateMe(dt) {
   if (!me.alive) return;
-  const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), r = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0), fx_ = -Math.sin(me.yaw), fz = -Math.cos(me.yaw), rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw), p = me.pos;
+  const f = (keys.KeyW || S.auto ? 1 : 0) - (keys.KeyS ? 1 : 0), r = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0), fx_ = -Math.sin(me.yaw), fz = -Math.cos(me.yaw), rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw), p = me.pos;
   if (me.state === 'down') me.prone = true; else if (me.state !== 'ground') me.prone = false;
   for (const a of actors.values()) if (a.rv && a.rv[0] === me.id && a.rv[1] > (me.rvSeen[a.id] || 0)) { me.rvSeen[a.id] = a.rv[1]; if (me.state === 'down' && teamOf(a) === M.team) { me.state = 'ground'; me.hp = 10; me.prone = false; me.onGround = true; center('팀원이 살려 주었습니다', 3); } }
   me.lean = lerp(me.lean || 0, me.state === 'ground' ? (keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0) : 0, 1 - Math.exp(-12 * dt));
@@ -609,9 +658,9 @@ function updateMe(dt) {
     const g = Math.max(groundAt(W, p.x, p.z, p.y), -1.3); if (!ch && p.y - g < 100) me.state = 'chute';
     if (p.y <= g) { p.y = g; me.state = 'ground'; me.onGround = true; me.vel.set(0, 0, 0); }
   } else if (me.state === 'veh') {
-    const v = me.veh, ff = v.fuel > 0 ? f : 0; let acc = ff > 0 ? 14 : ff < 0 ? -12 : -Math.sign(v.speed) * 5; v.speed = clamp(v.speed + acc * dt, -9, hAt(W, v.pos.x, v.pos.z) < -.6 ? 3 : 25); if (!ff && Math.abs(v.speed) < .3) v.speed = 0;
+    const v = me.veh, ff = v.fuel > 0 ? f : 0; let acc = ff > 0 ? v.vt.acc : ff < 0 ? -12 : -Math.sign(v.speed) * 5; v.speed = clamp(v.speed + acc * dt, -9, hAt(W, v.pos.x, v.pos.z) < -.6 ? 3 : v.vt.max * (W.noGrass(v.pos.x, v.pos.z) ? 1.15 : 1)); if (!ff && Math.abs(v.speed) < .3) v.speed = 0;
     v.fuel = Math.max(0, v.fuel - Math.abs(v.speed) * dt * .035); // shortcut: 연료는 접속자마다 따로 센다, 차량을 여럿이 번갈아 타는 일이 중요해지면 동기화할 것
-    v.yaw -= r * 1.5 * dt * clamp(v.speed / 7, -1, 1); const q = new V3(v.pos.x - Math.sin(v.yaw) * v.speed * dt, v.pos.y, v.pos.z - Math.cos(v.yaw) * v.speed * dt), bx = q.x, bz = q.z;
+    v.yaw -= r * v.vt.turn * dt * clamp(v.speed / 7, -1, 1); const q = new V3(v.pos.x - Math.sin(v.yaw) * v.speed * dt, v.pos.y, v.pos.z - Math.cos(v.yaw) * v.speed * dt), bx = q.x, bz = q.z;
     if (resolveXZ(W, q, 1.3, 1.6) && Math.hypot(q.x - bx, q.z - bz) > .02) { if (Math.abs(v.speed) > 14) { v.dmgMine += (Math.abs(v.speed) - 14) * 3; hurtMe((Math.abs(v.speed) - 14) * 2, false, me.id, null, '충돌', null); } v.speed *= -.25; }
     q.x = clamp(q.x, -1585, 1585); q.z = clamp(q.z, -1585, 1585); q.y = Math.max(hAt(W, q.x, q.z), -1); v.pos.copy(q); if (me.alive) p.copy(q);
     if (Math.abs(v.speed) > 8) { const t = now(); for (const a of M.targets) if (a !== me && a.alive && a.state === 'ground' && a.pos.distanceTo(q) < 2.2 && t - (a.ranT || 0) > .8) { a.ranT = t; registerHit(a, Math.abs(v.speed) * 3.5, false, -2); } }
@@ -620,7 +669,7 @@ function updateMe(dt) {
     me.hp -= dt * 1.67 * me.downs; if (me.hp <= 0 || !canDown()) dieMe(me.downBy.by, me.downBy.bn, me.downBy.w);
   } else if (me.state === 'ground') {
     const hg = hAt(W, p.x, p.z); me.swim = hg < -1.25; if (me.swim) me.prone = false; me.crouch = !!keys.KeyC && !me.swim && !me.prone;
-    let sp = me.swim ? 2.6 : me.prone ? 1.1 : me.crouch ? 2.4 : (keys.ShiftLeft && f > 0 && !me.ads) ? 6.6 : 4.3; if (me.boost > 50) sp *= 1.06; if (me.heal) sp = Math.min(sp, 2.2); if (me.ads) sp = Math.min(sp, 3);
+    let sp = me.swim ? 2.6 : me.prone ? 1.1 : me.crouch ? 2.4 : ((keys.ShiftLeft || S.auto) && f > 0 && !me.ads) ? 6.6 : 4.3; if (me.boost > 50) sp *= 1.06; if (me.heal) sp = Math.min(sp, 2.2); if (me.ads) sp = Math.min(sp, 3);
     const n = Math.hypot(f, r) || 1, k = 1 - Math.exp(-12 * dt); me.vel.x += ((fx_ * f + rx * r) / n * sp - me.vel.x) * k; me.vel.z += ((fz * f + rz * r) / n * sp - me.vel.z) * k;
     p.x = clamp(p.x + me.vel.x * dt, -1590, 1590); p.z = clamp(p.z + me.vel.z * dt, -1590, 1590); resolveXZ(W, p, .38, me.prone ? .6 : me.crouch ? 1.2 : 1.75);
     const g = Math.max(groundAt(W, p.x, p.z, p.y), -1.3);
@@ -682,13 +731,13 @@ function frame() {
   for (const b of bots) { if (!b.alive) continue; if (!M.host) { const ox = b.pos.x, oz = b.pos.z; b.pos.lerp(b.tpos, k); let d = b.tyaw - b.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); b.yaw += d * k; b.spd = lerp(b.spd, Math.hypot(b.pos.x - ox, b.pos.z - oz) / dt, .2); } b.model.visible = b.state !== 'plane' && b.pos.distanceToSquared(camera.position) < 640000; if (b.model.visible) { animHuman(b, dt, b.spd); footstep(b, dt); } }
   if (me && me.alive) { animHuman(me, dt, me.state === 'ground' ? Math.hypot(me.vel.x, me.vel.z) : 0); if (me.punchT > 0) me.model.userData.aR.rotation.x = 1.5; if (me.state === 'veh') me.model.position.y += .4; }
   for (const v of vehicles) {
-    if (!v.dead) { let h = 100 - v.dmgMine; for (const k in v.dmgBy) h -= v.dmgBy[k]; v.hp = h; if (h <= 0) { v.dead = true; v.speed = 0; boomFx(new V3(v.pos.x, v.pos.y + 1, v.pos.z)); v.mesh.traverse(q => { if (q.material) q.material = lam(0x1a1a1a); }); if (me && me.veh === v) { me.veh = null; v.driver = null; me.state = 'ground'; me.onGround = false; hurtMe(150, false, null, null, '차량 폭발', null); } } }
+    if (!v.dead) { let h = v.vt.hp - v.dmgMine; for (const k in v.dmgBy) h -= v.dmgBy[k]; v.hp = h; if (h <= 0) { v.dead = true; v.speed = 0; boomFx(new V3(v.pos.x, v.pos.y + 1, v.pos.z)); v.mesh.traverse(q => { if (q.material) q.material = lam(0x1a1a1a); }); if (me && me.veh === v) { me.veh = null; v.driver = null; me.state = 'ground'; me.onGround = false; hurtMe(150, false, null, null, '차량 폭발', null); } } }
     if (v.tpos && v.driver && (!me || me.veh !== v)) { v.pos.lerp(v.tpos, k); let d = v.tyaw - v.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); v.yaw += d * k; } v.mesh.position.copy(v.pos); v.mesh.rotation.y = v.yaw; const s = Math.sin(v.yaw), c = Math.cos(v.yaw); v.mesh.rotation.x = Math.atan2(hAt(W, v.pos.x - s * 1.5, v.pos.z - c * 1.5) - hAt(W, v.pos.x + s * 1.5, v.pos.z + c * 1.5), 3); }
   // 수송기, 폭풍 벽, 보급
   planePos(M.t, M.plane.position); M.plane.visible = M.t < T_PLANE + W.plane.dur + 6; if (M.t > T_PLANE + W.plane.dur) M.plane.position.addScaledVector(new V3(W.plane.dx, 0, W.plane.dz), (M.t - T_PLANE - W.plane.dur) * 70);
   const z = M.zone; M.wall.position.set(z.x, 100, z.z); M.wall.scale.set(Math.max(z.r, .1), 1, Math.max(z.r, .1)); M.wall.visible = z.r > 1;
-  W.drops.forEach((d, i) => { if (M.t < d.t) return; const g = M.dropMesh[i], y = Math.max(d.y, d.y + 260 - (M.t - d.t) * 9); g.visible = true; g.position.set(d.x, y, d.z); if (!M.drops[i]) { M.drops[i] = true; center('보급품 투하! 지도에서 빨간 표시를 확인하세요', 4); } if (y <= d.y && M.drops[i] !== 2) { M.drops[i] = 2; spawnLoot('a' + i, new V3(d.x + 1.8, d.y, d.z), [[IDX.titan, 1], [IDX.a762, 40], [IDX.vest3, 250], [IDX.helm3, 230], [IDX.x6, 1], [IDX.medkit, 2], [IDX.pill, 2], [IDX.pack3, 1]]); } });
-  bombard();
+  W.drops.forEach((d, i) => { if (M.t < d.t) return; const g = M.dropMesh[i], y = Math.max(d.y, d.y + 260 - (M.t - d.t) * 9); g.visible = true; g.position.set(d.x, y, d.z); if (!M.drops[i]) { M.drops[i] = true; center('보급품 투하! 지도에서 빨간 표시를 확인하세요', 4); } if (y <= d.y && M.drops[i] !== 2) { M.drops[i] = 2; spawnLoot('a' + i, new V3(d.x + 1.8, d.y, d.z), i % 2 ? [[IDX.titan, 1], [IDX.a762, 40], [IDX.vest3, 250], [IDX.helm3, 230], [IDX.x6, 1], [IDX.medkit, 2], [IDX.pill, 2], [IDX.pack3, 1]] : [[IDX.volk, 1], [IDX.a762, 90], [IDX.vest3, 250], [IDX.helm3, 230], [IDX.x3, 1], [IDX.comp, 1], [IDX.extmag, 1], [IDX.adren, 2], [IDX.signal, 1], [IDX.fire, 2]]); } });
+  bombard(); updateAreas(dt);
   for (let i = M.smokes.length - 1; i >= 0; i--) { const q = M.smokes[i], age = M.t - q.t0; if (age > 20) { scene.remove(q.m); M.smokes.splice(i, 1); continue; } q.m.scale.setScalar(Math.max(.01, Math.min(1, age / 2) * (age > 17 ? (20 - age) / 3 : 1))); }
   // 효과
   for (let i = fx.length - 1; i >= 0; i--) {
@@ -698,7 +747,7 @@ function frame() {
       pa.setXYZ(0, e.p.x - d.x * tail, e.p.y - d.y * tail, e.p.z - d.z * tail); e.p.addScaledVector(d, res.t); pa.setXYZ(1, e.p.x, e.p.y, e.p.z); pa.needsUpdate = true; e.dist += res.t; e.v.y -= 9.8 * dt;
       if (res.t < len) { e.t = 0; const dm = e.def.dmg * clamp(1.25 - e.dist / e.def.range * .5, .5, 1); if (res.hit) registerHit(res.hit, dm * (res.head ? (e.def.head || 2) : 1), res.head, e.wd); else if (res.veh) res.veh.dmgMine += dm * .6; }
       else if (e.dist > e.def.range * 1.6) e.t = 0;
-    } else if (e.type === 'nade') { e.v.y -= 15 * dt; e.m.position.addScaledVector(e.v, dt); const g = hAt(W, e.m.position.x, e.m.position.z) + .1; if (e.m.position.y < g) { e.m.position.y = g; e.v.y *= -.35; e.v.x *= .6; e.v.z *= .6; } if (e.t <= 0) { if (e.smoke) addSmoke(e.m.position.x, e.m.position.y, e.m.position.z, M.t, 'me_' + M.t, true); else explode(e.m.position.clone()); } }
+    } else if (e.type === 'nade') { e.v.y -= 15 * dt; e.m.position.addScaledVector(e.v, dt); const g = hAt(W, e.m.position.x, e.m.position.z) + .1; if (e.m.position.y < g) { e.m.position.y = g; e.v.y *= -.35; e.v.x *= .6; e.v.z *= .6; if (e.nk === 1) e.t = 0; } if (e.t <= 0) { const q = e.m.position, t0 = r1(M.t); if (e.nk < 0) explode(q.clone()); else addArea(e.nk, r1(q.x), r1(q.y), r1(q.z), t0, me.id + '_' + t0, true, me.id, me.name); } }
     else if (e.type === 'boom') { const s = 1 + (.45 - e.t) * 18; e.m.scale.setScalar(s); e.m.material.opacity = Math.max(0, e.t * 1.8); }
     if (e.t <= 0) { scene.remove(e.m); if (e.type !== 'nade') { e.m.geometry.dispose(); e.m.material.dispose(); } fx.splice(i, 1); }
   }
@@ -707,6 +756,7 @@ function frame() {
   const hint = play && !locked && (M.spect ? !spec.target : me.alive) ? (S.noLock ? '마우스 고정이 막혀 있습니다 · P를 눌러 전체 화면으로 하세요 · 화면 끝에 커서를 대면 계속 돕니다' : '화면을 클릭하면 조작이 시작됩니다 · P 전체 화면') : ''; setText('clickhint', hint); show('clickhint', !!hint);
   if (S.noLock && !locked && play && S.mx != null) { const o = M.spect ? spec : me, ex = S.mx < .07 ? S.mx / .07 - 1 : S.mx > .93 ? (S.mx - .93) / .07 : 0, ey = S.my < .07 ? S.my / .07 - 1 : S.my > .93 ? (S.my - .93) / .07 : 0; o.yaw -= ex * 2.4 * dt; o.pitch = clamp(o.pitch - ey * 1.6 * dt, -1.5, 1.5); }
   updateCamera(dt);
+  if (frame.n % 12 === 5) { for (const a of actors.values()) if (!a.alive && a.deadT == null) a.deadT = M.t; for (const b of bots) if (b && !b.alive && b.deadT == null) b.deadT = M.t; if (frame.n % 60 === 5 && !$('result').hidden) drawBoard(); }
   if ((frame.n = (frame.n || 0) + 1) % 12 === 0) { const c = camera.position; for (const it of items.values()) { const d2 = it.pos.distanceToSquared(c); it.mesh.visible = d2 < 14400; if (d2 < 64) { if (!it.label) it.mesh.add(it.label = itemLabel(it.def)); it.label.visible = true; } else if (it.label) it.label.visible = false; } }
   const ac = aliveCount(); if (ac > M.total) M.total = ac;
   if (me && !M.won && M.t > 75 && M.total > 1 && (M.host || M.nb === 0 || M.botsSynced)) { const tl = new Set(); for (const a of M.targets) if (a.alive) tl.add(teamOf(a)); if (tl.size === 1 && tl.has(M.team)) { M.won = true; if (me.alive) { if (me.state === 'down') { me.state = 'ground'; me.hp = 10; } endScreen(true, 1, ''); beep(660, .3, .1); setTimeout(() => beep(990, .5, .1), 250); } else center('우리 팀이 우승했습니다!', 10); } }
@@ -727,11 +777,11 @@ function drawHud(dt, ac) {
   let tl = ''; if (M.ts > 1) for (const a of actors.values()) if (teamOf(a) === M.team) tl += a.name + '   ' + (!a.alive ? '탈락' : a.state === 'down' ? '기절!' : 'HP ' + Math.ceil(a.hp)) + '\n'; setText('team', tl);
   setText('kills', M.kills + '킬' + (!M.solo && S.myPing != null ? ' · 핑 ' + S.myPing + ' ms' : '')); $('hp').style.width = clamp(me.hp, 0, 100) + '%'; $('hp').style.background = me.hp < 30 ? '#e5484d' : me.hp < 75 ? '#f2e9d8' : '#fff'; $('boost').style.width = me.boost + '%';
   const w = me.alive ? curW() : null; setText('wname', w ? ITEMS[w.d].name + (ITEMS[w.d].auto ? (w.single ? ' · 단발' : ' · 연사') : '') : me.melee != null ? ITEMS[me.melee].name : '맨손'); setText('ammo', w ? w.mag + ' / ' + (me.bag[IDX[ITEMS[w.d].ammo]] || 0) : '');
-  let s = ''; me.weapons.forEach((x, i) => { s += (i + 1) + ' ' + (x ? ITEMS[x.d].name : '-') + (i === me.cur ? ' ◂' : '') + '\n'; }); s += 'X ' + (me.melee != null ? ITEMS[me.melee].name : '맨손') + (me.cur < 0 ? ' ◂' : '') + '\n4/G 수류탄 ×' + (me.bag[IDX.frag] || 0) + '  T 연막탄 ×' + (me.bag[IDX.smoke] || 0) + '\n5 붕대 ×' + (me.bag[IDX.bandage] || 0) + '  6 구급 ×' + (me.bag[IDX.aid] || 0) + '  7 키트 ×' + (me.bag[IDX.medkit] || 0) + '\n8 음료 ×' + (me.bag[IDX.drink] || 0) + '  9 진통제 ×' + (me.bag[IDX.pill] || 0); setText('slots', s);
+  let s = ''; me.weapons.forEach((x, i) => { s += (i + 1) + ' ' + (x ? ITEMS[x.d].name : '-') + (i === me.cur ? ' ◂' : '') + '\n'; }); s += 'X ' + (me.melee != null ? ITEMS[me.melee].name : '맨손') + (me.cur < 0 ? ' ◂' : '') + '\n4/G 수류탄 ×' + (me.bag[IDX.frag] || 0) + '  T 연막탄 ×' + (me.bag[IDX.smoke] || 0) + '\nY 화염병 ×' + (me.bag[IDX.fire] || 0) + '  U 섬광탄 ×' + (me.bag[IDX.flash] || 0) + '\n5 붕대 ×' + (me.bag[IDX.bandage] || 0) + '  6 구급 ×' + (me.bag[IDX.aid] || 0) + '  7 키트 ×' + (me.bag[IDX.medkit] || 0) + '\n8 음료 ×' + (me.bag[IDX.drink] || 0) + '  9 진통제 ×' + (me.bag[IDX.pill] || 0); setText('slots', s);
   setText('gear', '헬멧 ' + (me.helm ? 'Lv.' + me.helm.lvl : '-') + ' · 조끼 ' + (me.vest ? 'Lv.' + me.vest.lvl + ' (' + Math.ceil(me.vest.dur) + ')' : '-') + ' · 배낭 ' + (me.pack ? 'Lv.' + me.pack : '-'));
   const cast = me.rvT > 0 ? ['팀원 소생 중', me.rvT / 6] : me.heal ? [ITEMS[me.heal.def].name + ' 사용 중', 1 - me.heal.t / me.heal.total] : me.reloadT > 0 && w ? ['재장전', 1 - me.reloadT / ITEMS[w.d].reload] : null; show('cast', !!cast); if (cast) { setText('castTxt', cast[0]); $('castBar').style.width = cast[1] * 100 + '%'; }
   let pr = '';
-  if (me.state === 'plane') pr = M.t > T_PLANE + 1 ? 'F 낙하' : ''; else if (me.state === 'fall') pr = 'F 낙하산 펼치기'; else if (me.state === 'veh') pr = 'F 내리기 · ' + Math.round(Math.abs(me.veh.speed) * 3.6) + ' km/h · 연료 ' + Math.ceil(me.veh.fuel) + '% · 내구 ' + Math.max(0, Math.ceil(me.veh.hp)) + '%' + (me.veh.fuel <= 0 ? '\n연료가 떨어졌습니다' : '');
+  if (me.state === 'plane') pr = M.t > T_PLANE + 1 ? 'F 낙하' : ''; else if (me.state === 'fall') pr = 'F 낙하산 펼치기'; else if (me.state === 'veh') pr = me.veh.vt.n + ' · F 내리기 · ' + Math.round(Math.abs(me.veh.speed) * 3.6) + ' km/h · 연료 ' + Math.ceil(me.veh.fuel) + '% · 내구 ' + Math.max(0, Math.ceil(me.veh.hp / me.veh.vt.hp * 100)) + '%' + (me.veh.fuel <= 0 ? '\n연료가 떨어졌습니다' : '');
   else if (me.state === 'down') pr = '기절 상태입니다 · WASD로 기어서 팀원에게 가세요';
   else if (me.state === 'ground') { const near = nearItems(); if (downedMate()) pr = 'F 길게 눌러 팀원 소생'; else if (near.length) pr = near.slice(0, 4).map((it, i) => (i ? '   ' : 'F ') + ITEMS[it.def].name + (it.n > 1 && !/vest|helm/.test(ITEMS[it.def].cat) ? ' ×' + it.n : '')).join('\n'); else if (vehicles.some(v => !v.driver && !v.dead && v.pos.distanceTo(me.pos) < 4.5)) pr = 'F 차량 탑승'; }
   if (!me.alive) { const a = watchTarget(); pr = a ? '관전 중: ' + a.name + '   (← → 로 전환)' : ''; }
@@ -775,6 +825,7 @@ function drawInv() {
   for (const k in me.bag) {
     const d = ITEMS[k], n = me.bag[k]; let act = null, hint = '×' + n;
     if (d.cat === 'heal' || d.cat === 'boost') act = () => { startHeal(+k); toggleInv(false); };
+    else if (d.cat === 'util') { act = () => { useUtil(+k); toggleInv(false); }; hint += ' · 클릭해 사용'; }
     else if (d.cat === 'att') { act = () => { const w = curW(); if (!w) return toast('무기를 먼저 드세요'); if (!d.fit.includes(ITEMS[w.d].type)) return toast('이 무기에는 장착할 수 없습니다'); if (w.atts[d.as] != null) addBag(w.atts[d.as], 1); w.atts[d.as] = +k; addBag(+k, -1); drawInv(); }; hint += ' · 클릭해 장착'; }
     row(b, d.name, hint, act, () => { dropLocal(+k, n); delete me.bag[k]; drawInv(); });
   }
@@ -812,6 +863,8 @@ function initInput() {
     if (e.code === 'KeyM') { toggleMap(!mapOpen); return; }
     if (e.code === 'KeyO' && !e.repeat) { setQ(!Q.hi, true); return; }
     if (e.code === 'KeyP' && !e.repeat) { if (document.fullscreenElement) document.exitFullscreen(); else { const q = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); if (q && q.catch) q.catch(() => toast('전체 화면을 켤 수 없습니다')); lock(); } return; }
+    if (e.code === 'KeyK' && !e.repeat && (M.spect || !me || !me.alive || M.over)) { // 기록판
+      if ($('result').hidden) { if (M.spect) { setText('resTitle', '기록판'); setText('resRank', '생존 ' + aliveCount() + '명'); setText('resInfo', ''); setText('resNote', 'K로 닫습니다.'); show('btnAgain', false); $('btnLobby').textContent = '닫기'; } if (document.pointerLockElement) document.exitPointerLock(); show('result', true); drawBoard(); } else show('result', false); return; }
     if (!locked && !invOpen && !mapOpen && !e.repeat && /^Key[WASD]$/.test(e.code)) lock();
     if (e.repeat) return;
     if (M.spect) { const ids = [...actors.values()].filter(a => a.alive).map(a => a.id); if ((e.code === 'BracketRight' || e.code === 'ArrowRight') && ids.length) spec.target = ids[(ids.indexOf(spec.target) + 1) % ids.length]; else if ((e.code === 'BracketLeft' || e.code === 'ArrowLeft') && ids.length) spec.target = ids[(ids.indexOf(spec.target) + ids.length - 1 + (spec.target ? 0 : 1)) % ids.length]; else if (e.code === 'KeyV') spec.target = null; else if (e.code === 'KeyH') { const a = actorById(M.lastHit); if (a && a.alive) spec.target = a.id; else toast('방금 피격된 참가자가 없습니다'); } return; }
@@ -820,7 +873,8 @@ function initInput() {
     switch (e.code) {
       case 'KeyZ': if (me.state === 'ground' && !me.swim) me.prone = !me.prone; break; case 'KeyC': me.prone = false; break;
       case 'KeyB': { const w = curW(); if (w && ITEMS[w.d].auto) { w.single = !w.single; toast(w.single ? '단발 모드' : '연사 모드'); } break; }
-      case 'KeyF': interact(); break; case 'KeyR': startReload(); break; case 'KeyG': case 'Digit4': throwNade(IDX.frag); break; case 'KeyT': throwNade(IDX.smoke); break; case 'KeyX': setCur(-1); break;
+      case 'KeyF': interact(); break; case 'KeyR': startReload(); break; case 'KeyG': case 'Digit4': throwNade(IDX.frag); break; case 'KeyT': throwNade(IDX.smoke); break; case 'KeyY': throwNade(IDX.fire); break; case 'KeyU': throwNade(IDX.flash); break;
+      case 'Equal': S.auto = !S.auto; toast(S.auto ? '자동 달리기 켬' : '자동 달리기 끔'); break; case 'KeyW': case 'KeyS': S.auto = false; break; case 'KeyX': setCur(-1); break;
       case 'Digit1': setCur(0); break; case 'Digit2': setCur(1); break; case 'Digit3': setCur(2); break;
       case 'Digit5': startHeal(IDX.bandage); break; case 'Digit6': startHeal(IDX.aid); break; case 'Digit7': startHeal(IDX.medkit); break; case 'Digit8': startHeal(IDX.drink); break; case 'Digit9': startHeal(IDX.pill); break;
       case 'Space': e.preventDefault(); me.prone = false; break;
@@ -832,13 +886,15 @@ function initInput() {
   // ---- 터치 조작: 대기실에서 고른다. 버튼은 기존 키 입력을 그대로 흉내 낸다. ----
   {
     const lab = document.createElement('label'); lab.className = 'rowx'; lab.innerHTML = '조작 방식 <select id="ctl"><option value="kb">키보드·마우스</option><option value="touch">터치 화면</option></select>'; (document.querySelector('.lb-main') || document.body).append(lab);
+    const fl = document.createElement('div'); fl.id = 'flashfx'; fl.style.cssText = 'position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:8;transition:opacity .12s'; document.body.append(fl);
+    const lbB = document.createElement('p'); lbB.id = 'lbBest'; lbB.style.cssText = 'margin:0;color:var(--dim);font-size:13px'; (document.querySelector('.lb-main') || document.body).append(lbB);
     const st = document.createElement('style'); st.textContent = '#touch{display:none}body.ing.touch #touch{display:block}#touch button{position:fixed;z-index:30;width:60px;height:60px;border-radius:50%;border:1px solid rgba(255,255,255,.4);background:rgba(14,24,27,.45);color:#fff;font-size:13px;font-weight:600;padding:0;touch-action:none;-webkit-tap-highlight-color:transparent}#touch button.on{background:rgba(255,182,41,.55)}#ttop{position:fixed;left:10px;top:10px;z-index:30;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(50vw - 110px)}#touch #ttop button{position:static;width:50px;height:44px;border-radius:8px;font-size:12px}#tstick{position:fixed;z-index:29;width:124px;height:124px;margin:-62px;border-radius:50%;border:2px solid rgba(255,255,255,.4);pointer-events:none;display:none}#tstick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:rgba(255,255,255,.45)}body.touch #c{touch-action:none}body.touch #weapon{bottom:auto;top:250px}body.touch #feed{top:116px}';
     document.head.append(st);
     const T = document.createElement('div'), top = document.createElement('div'), ring = document.createElement('div'), knob = document.createElement('i'); T.id = 'touch'; top.id = 'ttop'; ring.id = 'tstick'; ring.append(knob); T.append(top, ring); document.body.append(T);
     const mk = (k, label, css) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.k = k; b.textContent = label; if (css) { b.style.cssText = css; T.append(b); } else top.append(b); };
     mk('fire', '발사', 'right:26px;bottom:70px;width:86px;height:86px;font-size:15px'); mk('ads', '조준', 'right:126px;bottom:36px'); mk('KeyR', '장전', 'right:196px;bottom:24px'); mk('Space', '점프', 'right:30px;bottom:172px');
     mk('KeyC', '앉기', 'right:122px;bottom:106px'); mk('KeyZ', '엎드림', 'right:194px;bottom:94px'); mk('KeyF', 'F', 'right:102px;bottom:178px');
-    for (const [k, l] of [['Tab', '가방'], ['KeyM', '지도'], ['next', '무기'], ['KeyX', '근접'], ['KeyG', '수류탄'], ['KeyT', '연막'], ['heal', '치료'], ['KeyP', '전체'], ['ArrowLeft', '◀'], ['ArrowRight', '▶'], ['KeyH', '피격']]) mk(k, l);
+    for (const [k, l] of [['Tab', '가방'], ['KeyM', '지도'], ['next', '무기'], ['KeyX', '근접'], ['KeyG', '수류탄'], ['KeyT', '연막'], ['heal', '치료'], ['KeyP', '전체'], ['ArrowLeft', '◀'], ['ArrowRight', '▶'], ['KeyH', '피격'], ['KeyY', '화염'], ['KeyU', '섬광'], ['KeyK', '기록']]) mk(k, l);
     const sel = $('ctl'), setCtl = v => { S.touch = v === 'touch'; document.body.classList.toggle('touch', S.touch); locked = document.pointerLockElement === c || S.touch; try { localStorage.setItem('rf_ctl', v); } catch (e) { } };
     try { sel.value = localStorage.getItem('rf_ctl') === 'touch' ? 'touch' : 'kb'; } catch (e) { } setCtl(sel.value); sel.onchange = () => setCtl(sel.value);
     const key = (code, down) => dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, cancelable: true }));

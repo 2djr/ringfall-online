@@ -63,6 +63,17 @@ const ITEMS = [
   { k: 'pan', name: '프라이팬', cat: 'melee', dmg: 55, cd: .65, reach: 2.4 },
   { k: 'blade', name: '벌목도', cat: 'melee', dmg: 45, cd: .45, reach: 2.6 },
   { k: 'bar', name: '쇠지렛대', cat: 'melee', dmg: 50, cd: .55, reach: 2.9 },
+  // 투척 무기: 화염병은 불바다를 남기고, 섬광탄은 가까이서 본 사람의 눈을 멀게 한다.
+  { k: 'fire', name: '화염병', cat: 'nade', wt: 9 },
+  { k: 'flash', name: '섬광탄', cat: 'nade', wt: 7 },
+  { k: 'x2', name: '2배율 조준경', cat: 'att', as: 'scope', zoom: 2, wt: 4, fit: ['smg', 'ar', 'sg', 'dmr', 'sr'] },
+  { k: 'comp', name: '보정기', cat: 'att', as: 'muz', wt: 4, fit: ['smg', 'ar', 'dmr', 'sr'] },
+  { k: 'choke', name: '산탄 조임쇠', cat: 'att', as: 'muz', wt: 4, fit: ['sg'] },
+  { k: 'laser', name: '레이저 조준기', cat: 'att', as: 'rail', wt: 3, fit: ['pistol', 'smg', 'ar', 'sg'] },
+  { k: 'stock', name: '견착 개머리판', cat: 'att', as: 'stock', wt: 5, fit: ['smg', 'ar', 'sg', 'dmr', 'sr'] },
+  { k: 'fuel', name: '연료통', cat: 'util', wt: 14 },
+  { k: 'signal', name: '보급 신호기', cat: 'util', wt: 8 },
+  { k: 'adren', name: '각성 주사', cat: 'boost', wt: 6, boost: 100, time: 5 },
 ];
 const IDX = {}; ITEMS.forEach((d, i) => { d.i = i; IDX[d.k] = i; });
 const PACK_CAP = [120, 270, 370, 470], ARMOR_RED = [0, .3, .4, .55];
@@ -73,12 +84,12 @@ function rollLoot(rnd) {
   if (r < .20) return [IDX[wpick(rnd, [['p9', 20], ['vex', 20], ['kara', 18], ['volk', 14], ['hammer', 12], ['lynx', 8], ['falcon', 6]])], 1];
   if (r < .40) { const a = wpick(rnd, [['a9', 3], ['a556', 3], ['a762', 3], ['a12', 1.5]]); return [IDX[a], a === 'a12' ? 10 : 30]; }
   if (r < .58) { const h = wpick(rnd, [['bandage', 50], ['aid', 35], ['medkit', 15]]); return [IDX[h], h === 'bandage' ? 3 : 1]; }
-  if (r < .67) return [IDX[wpick(rnd, [['drink', 60], ['pill', 40]])], 1];
+  if (r < .67) return [IDX[wpick(rnd, [['drink', 55], ['pill', 35], ['fuel', 16], ['adren', 4]])], 1];
   if (r < .75) { const d = ITEMS[IDX['vest' + lv()]]; return [d.i, d.dur]; }
   if (r < .83) { const d = ITEMS[IDX['helm' + lv()]]; return [d.i, d.dur]; }
   if (r < .89) return [IDX['pack' + lv()], 1];
-  if (r < .97) return [IDX[wpick(rnd, [['reddot', 25], ['x3', 20], ['x6', 8], ['extmag', 20], ['supp', 12], ['grip', 15]])], 1];
-  return [rnd() < .45 ? IDX.smoke : IDX.frag, 1];
+  if (r < .97) return [IDX[wpick(rnd, [['reddot', 25], ['x3', 20], ['x6', 8], ['extmag', 20], ['supp', 12], ['grip', 15], ['x2', 15], ['comp', 12], ['choke', 5], ['laser', 13], ['stock', 13]])], 1];
+  return [IDX[wpick(rnd, [['frag', 38], ['smoke', 30], ['fire', 18], ['flash', 12], ['signal', 3]])], 1];
 }
 
 // ---------- 박스 배치 메시 ----------
@@ -542,7 +553,7 @@ function buildWorld(seed, scene) {
   W.circles = C;
   const pa = rnd() * 6.283, px = (rnd() - .5) * 700, pz = (rnd() - .5) * 700;
   W.plane = { dx: Math.cos(pa), dz: Math.sin(pa), sx: px - Math.cos(pa) * 1750, sz: pz - Math.sin(pa) * 1750, len: 3500, dur: 50, alt: 430 };
-  W.drops = [[1, 280], [3, 600]].map(([ci, t], n) => { const c = C[ci + 1]; let x = c.x, z = c.z; for (let k = 0; k < 20; k++) { const a = rnd() * 6.283, d = rnd() * c.r * .7; x = c.x + Math.cos(a) * d; z = c.z + Math.sin(a) * d; if (hAt(W, x, z) > 2) break; } return { n, t, x, z, y: hAt(W, x, z) }; });
+  W.drops = [[0, 150], [1, 280], [2, 430], [3, 600]].map(([ci, t], n) => { const c = C[ci + 1]; let x = c.x, z = c.z; for (let k = 0; k < 20; k++) { const a = rnd() * 6.283, d = rnd() * c.r * .7; x = c.x + Math.cos(a) * d; z = c.z + Math.sin(a) * d; if (hAt(W, x, z) > 2) break; } return { n, t, x, z, y: hAt(W, x, z) }; });
 
   // 지도 이미지
   const mc = document.createElement('canvas'); mc.width = mc.height = 512; const mx = mc.getContext('2d'), img = mx.createImageData(512, 512);
