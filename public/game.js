@@ -152,10 +152,10 @@ const K_ = 0x17181b, MT = 0x2b2e33, WD = 0x7a5230, GL = 0x27384a, LENS = 0x3a8fb
 // ---------- 캐릭터 ----------
 // 몸통(머리 포함) 1 + 팔 4 + 다리 4 조각. 팔꿈치와 무릎이 따로 움직인다. 좌표의 앞쪽은 -z.
 const SKIN = [0xf0c8a0, 0xe0ac7e, 0xc68e5e, 0x9a6a44, 0x70482c], HAIR = [0x2a2018, 0x4a3220, 0x8a6a3a, 0x1c1c1e, 0x6e4a2a, 0xb89a5a], PANTS = [0x3b4252, 0x4a4436, 0x2f3a2c, 0x50463a], PCOL = [0x7a6a4f, 0x4f6f8a, 0x8a4f4f, 0x5a7a4f, 0x8a7a3c, 0x6a4f8a];
-const HY = y => y - .92; // 몸통 조각의 원점은 골반 높이
+const NECK = .585, HY = y => y - .92; // 몸통 조각의 원점은 골반 높이
 function humanGeo(col, v) {
   const k = 'h' + col + '_' + v; if (MG[k]) return MG[k];
-  const skin = SKIN[v % 5], hair = HAIR[(v * 7 + 3) % 6], dk = shade(col, .62), lt = shade(col, 1.18), pants = PANTS[v % 4], boot = [0x2a2420, 0x3a2c20, 0x1f2226][v % 3], sk2 = shade(skin, .84), hs = (v * 3 + 1) % 5, eye = [0x3a2a1c, 0x2c4a66, 0x34503a][v % 3], hatc = [0x8a2f2f, 0x2f4f7a, 0x3a3a3a, 0xb8a060][v % 4];
+  const skin = SKIN[v % 5], hair = HAIR[(v * 7 + 3) % 6], dk = shade(col, .62), lt = shade(col, 1.18), pants = PANTS[v % 4], boot = [0x2a2420, 0x3a2c20, 0x1f2226][v % 3], sk2 = shade(skin, .84), hs = (v * 3 + 1) % 5, ov = v % 4, slv = ov === 3 ? dk : col, arm2 = ov === 2 ? skin : slv, eye = [0x3a2a1c, 0x2c4a66, 0x34503a][v % 3], hatc = [0x8a2f2f, 0x2f4f7a, 0x3a3a3a, 0xb8a060][v % 4];
   const cap = (c, r, ang, tilt, y, z) => rot(sp(c, r, 0, HY(y || 1.652), z == null ? .006 : z, .95, 1.08, 1.03, ang, 1), tilt);
   const hairP = hs === 0 ? [cap(hair, .129, 1.4, .5)] // 짧은 머리
     : hs === 1 ? [cap(hair, .136, 1.5, .6), sp(hair, .06, .02, HY(1.735), -.082, 1.5, .5, .8, 0, 2)] // 앞머리
@@ -170,6 +170,12 @@ function humanGeo(col, v) {
     cy(dk, .17, .17, .03, 0, HY(1.07), 0, 0, 0, 0, 1, .665, 12), bx(dk, .014, .33, .012, 0, HY(1.225), -.126, -.095),
     bx(dk, .085, .065, .014, -.098, HY(1.3), -.131, -.095), bx(dk, .085, .065, .014, .098, HY(1.3), -.131, -.095), bx(lt, .085, .012, .016, -.098, HY(1.335), -.133, -.095), bx(lt, .085, .012, .016, .098, HY(1.335), -.133, -.095),
     cy(dk, .066, .09, .055, 0, HY(1.452), 0, 0, 0, 0, 1, .9, 10), cy(skin, .05, .056, .1, 0, HY(1.5), 0, 0, 0, 0, 1, 1, 10),
+    cy(dk, .2, .176, .05, 0, HY(1.36), 0, 0, 0, 0, 1, .66, 12), // 어깨선
+  ].concat(ov === 0 ? [bx(lt, .05, .1, .012, -.045, HY(1.42), -.118, -.2, 0, .5), bx(lt, .05, .1, .012, .045, HY(1.42), -.118, -.2, 0, -.5), bx(dk, .06, .02, .11, -.2, HY(1.432), 0), bx(dk, .06, .02, .11, .2, HY(1.432), 0)] // 재킷: 깃과 견장
+    : ov === 1 ? [sp(col, .1, 0, HY(1.45), .085, 1.25, .75, .8, 0, 2), bx(dk, .21, .085, .014, 0, HY(1.13), -.118, -.1), bx(0xf2efe6, .008, .11, .008, -.03, HY(1.39), -.128, -.1), bx(0xf2efe6, .008, .11, .008, .03, HY(1.39), -.128, -.1)] // 후드티: 모자, 앞주머니, 끈
+      : ov === 2 ? [bx(STRAP, .035, .36, .014, -.09, HY(1.25), -.127, -.095, 0, .22), bx(STRAP, .035, .36, .014, .09, HY(1.25), -.127, -.095, 0, -.22), bx(STRAP, .1, .08, .04, -.09, HY(1.14), -.135, -.08), bx(STRAP, .1, .08, .04, .09, HY(1.14), -.135, -.08), bx(STRAP, .3, .03, .014, 0, HY(1.3), .136, .06)] // 반팔 + 멜빵 주머니
+        : [cy(hatc, .078, .09, .06, 0, HY(1.468), 0, 0, 0, 0, 1, 1, 10), bx(hatc, .09, .1, .02, .03, HY(1.41), -.112, -.15, 0, .2)])); // 목수건
+  const head = merged([
     // 머리: 턱이 갸름하고 눈·눈썹·코·입·귀가 있다.
     sp(skin, .122, 0, HY(1.632), 0, .93, 1.17, 1, 0, 1),
     sp(0xf4f2ec, .021, -.044, HY(1.652), -.104, 1, .7, .5, 0, 2), sp(0xf4f2ec, .021, .044, HY(1.652), -.104, 1, .7, .5, 0, 2),
@@ -177,14 +183,15 @@ function humanGeo(col, v) {
     bx(shade(hair, .8), .042, .009, .012, -.045, HY(1.683), -.111, 0, 0, -.12), bx(shade(hair, .8), .042, .009, .012, .045, HY(1.683), -.111, 0, 0, .12),
     sp(sk2, .017, 0, HY(1.624), -.121, .85, 1.3, 1, 0, 2), bx(shade(skin, .62), .042, .008, .01, 0, HY(1.583), -.107),
     sp(sk2, .027, -.113, HY(1.64), .005, .45, 1, .75, 0, 2), sp(sk2, .027, .113, HY(1.64), .005, .45, 1, .75, 0, 2),
-  ].concat(hairP));
+    ].concat(hairP));
   const hand = v % 3 ? skin : 0x2b2d30;
+  const pk = shade(pants, .78), fist = bx(hand, .062, .04, .05, 0, -.3, -.02);
   return MG[k] = {
-    torso,
-    uarm: merged([sp(col, .0655, 0, 0, 0, 1.04, 1, 1.04), cy(col, .066, .056, .27, 0, -.15, 0, 0, 0, 0, 1, 1, 10)]),
-    farm: merged([sp(col, .052, 0, 0, 0), cy(col, .054, .044, .21, 0, -.115, 0, 0, 0, 0, 1, 1, 10), cy(dk, .047, .047, .035, 0, -.225, 0), sp(hand, .046, 0, -.282, 0, .55, 1.2, .82), sp(hand, .019, 0, -.268, -.036, 1, 1.5, 1, 0, 2)]),
-    thigh: merged([sp(pants, .098, 0, -.01, 0, 1, .85, 1), cy(pants, .1, .078, .42, 0, -.21, 0, 0, 0, 0, 1, 1, 10)]),
-    shin: merged([sp(pants, .072, 0, 0, 0), cy(pants, .074, .058, .35, 0, -.185, 0, 0, 0, 0, 1, 1, 10), cy(0x30343a, .081, .078, .085, 0, -.035, 0, 0, 0, 0, 1, 1, 10), cy(boot, .064, .07, .12, 0, -.375, 0, 0, 0, 0, 1, 1, 10), sp(boot, .07, 0, -.452, -.05, .95, .64, 1.95), bx(0x15130f, .125, .028, .26, 0, -.488, -.05), bx(shade(boot, 1.7), .05, .01, .07, 0, -.412, -.085, -.55)]),
+    torso, head,
+    uarm: merged([sp(slv, .068, 0, 0, 0, 1.03, 1, 1.03), cy(slv, .07, .056, .27, 0, -.15, 0, 0, 0, 0, 1, 1, 10)].concat(ov === 2 ? [cy(skin, .054, .05, .14, 0, -.222, 0, 0, 0, 0, 1, 1, 10), cy(dk, .064, .062, .02, 0, -.15, 0, 0, 0, 0, 1, 1, 10)] : ov === 0 ? [bx(dk, .05, .06, .012, 0, -.1, .066)] : [])),
+    farm: merged([sp(arm2, .05, 0, 0, 0), cy(arm2, .054, .043, .21, 0, -.115, 0, 0, 0, 0, 1, 1, 10), cy(ov === 2 ? 0x2b2d30 : dk, .047, .047, .035, 0, -.225, 0), sp(hand, .046, 0, -.282, 0, .55, 1.2, .82), sp(hand, .019, 0, -.268, -.036, 1, 1.5, 1, 0, 2), fist]),
+    thigh: merged([sp(pants, .098, 0, -.01, 0, 1, .85, 1), cy(pants, .1, .078, .42, 0, -.21, 0, 0, 0, 0, 1, 1, 10), bx(pk, .02, .12, .1, .092, -.2, 0), bx(pk, .02, .12, .1, -.092, -.2, 0), bx(shade(pants, .6), .024, .02, .104, .092, -.145, 0), bx(shade(pants, .6), .024, .02, .104, -.092, -.145, 0)]),
+    shin: merged([sp(pants, .072, 0, 0, 0), cy(pants, .074, .058, .35, 0, -.185, 0, 0, 0, 0, 1, 1, 10), cy(0x30343a, .081, .078, .085, 0, -.035, 0, 0, 0, 0, 1, 1, 10), bx(0x1e2125, .09, .07, .02, 0, -.035, -.075), cy(boot, .064, .07, .12, 0, -.375, 0, 0, 0, 0, 1, 1, 10), cy(shade(boot, 1.5), .068, .068, .02, 0, -.32, 0, 0, 0, 0, 1, 1, 10), sp(boot, .07, 0, -.452, -.05, .95, .64, 1.95), bx(0x15130f, .125, .028, .26, 0, -.488, -.05), bx(shade(boot, 1.7), .05, .01, .07, 0, -.412, -.085, -.55)]),
   };
 }
 const gearParts = k => (k === 'helm' ? [rot(sp(0xffffff, .15, 0, HY(1.66), .008, .98, 1.04, 1.07, 1.5, 1), .22), rot(cy(0xffffff, .153, .158, .022, 0, HY(1.662), .01, 0, 0, 0, 1, 1.07, 14), .22), bx(STRAP, .19, .045, .02, 0, HY(1.735), -.142, .25), bx(LENS, .15, .03, .014, 0, HY(1.737), -.152, .25), bx(STRAP, .014, .15, .02, -.117, HY(1.585), -.02), bx(STRAP, .014, .15, .02, .117, HY(1.585), -.02), bx(STRAP, .05, .02, .03, 0, HY(1.525), -.085)]
@@ -223,33 +230,82 @@ function makeHuman(col, v) {
   const piv = (par, x, y, ge) => { const p = new THREE.Group(); p.position.set(x, y, 0); par.add(p); p.add(vmesh(ge, 'b')); return p; };
   up.add(vmesh(G.torso, 'b'));
   const aL = piv(up, -.262, .46, G.uarm), aR = piv(up, .262, .46, G.uarm), eL = piv(aL, 0, -.29, G.farm), eR = piv(aR, 0, -.29, G.farm), lL = piv(body, -.092, .92, G.thigh), lR = piv(body, .092, .92, G.thigh), kL = piv(lL, 0, -.43, G.shin), kR = piv(lR, 0, -.43, G.shin);
-  const u = { body, up, lL, lR, kL, kR, aL, aR, eL, eR, ph: v, gw: -1 };
-  u.gun = vmesh(gunGeo(0), 'b'); u.helm = vmesh(gearGeo('helm'), 'l1'); u.vest = vmesh(gearGeo('vest'), 'l1'); u.pack = vmesh(gearGeo('pack'), 'l1'); up.add(u.gun, u.helm, u.vest, u.pack);
+  const head = new THREE.Group(), hm = vmesh(G.head, 'b'); head.position.y = NECK; hm.position.y = -NECK; head.add(hm); up.add(head); // 머리는 목에서 따로 돈다
+  const u = { body, up, head, lL, lR, kL, kR, aL, aR, eL, eR, ph: v, gw: -1 };
+  u.gun = vmesh(gunGeo(0), 'b'); u.helm = vmesh(gearGeo('helm'), 'l1'); u.helm.position.y = -NECK; head.add(u.helm); u.vest = vmesh(gearGeo('vest'), 'l1'); u.pack = vmesh(gearGeo('pack'), 'l1'); up.add(u.gun, u.vest, u.pack);
   u.pan = vmesh(mg('panw', () => [cy(0x3a3d42, .2, .18, .05, 0, 0, 0, 0, 0, 0, 1, 1, 12), cy(0x24262a, .18, .18, .052, 0, .005, 0, 0, 0, 0, 1, 1, 12), bx(0x6b4a2e, .045, .03, .3, 0, 0, -.33)]), 'b'); u.pan.visible = false; up.add(u.pan);
   u.chute = vmesh(gearGeo('chute'), 'b'); u.chute.castShadow = false; g.add(u.chute);
   u.blob = new THREE.Mesh(BLOBG, blobMat()); u.blob.position.y = .12; g.add(u.blob); g.userData = u; return g;
 }
+// 두 마디 팔 IK: 어깨에서 본 손 목표에 닿도록 어깨 회전(x, z)과 팔꿈치 굽힘을 구한다. 손이 총과 운전대를 실제로 잡게 된다.
+const _ik = [0, 0, 0], _iv = new V3();
+function armIK(tx, ty, tz) {
+  const L1 = .29, L2 = .275, n = Math.hypot(tx, ty, tz) || 1, d = clamp(n, .14, (L1 + L2) * .995), k = d / n; tx *= k; ty *= k; tz *= k;
+  const el = Math.PI - Math.acos(clamp((L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2), -1, 1)), hy = -(L1 + L2 * Math.cos(el)), hz = -L2 * Math.sin(el), ph = Math.asin(clamp(tx / -hy, -1, 1));
+  let th = Math.atan2(tz, ty) - Math.atan2(hz, hy * Math.cos(ph)); th = Math.atan2(Math.sin(th), Math.cos(th));
+  _ik[0] = th; _ik[1] = ph; _ik[2] = el; return _ik;
+}
+const LGRIP = { smg: .16, ar: .22, sg: .24, dmr: .25, sr: .25 };
 function animHuman(a, dt, spd) {
   const m = a.model, u = m.userData; m.position.copy(a.pos); m.rotation.y = a.yaw;
-  const st = a.state, air = st === 'fall', ch = st === 'chute', sit = st === 'veh', pr = a.prone && !air && !ch && !sit, cr = a.crouch && !pr && !air && !ch && !sit, armed = a.wIdx >= 0 && !air && !ch && !sit && st !== 'down';
-  const amp = Math.min(1, spd / 3) * (pr ? .35 : 1); u.ph += spd * dt * (cr ? 3.4 : 2.5); const s = Math.sin(u.ph), c = Math.cos(u.ph);
-  let hip = Math.abs(c) * .035 * amp, tl = s * .85 * amp, tr = -tl, kl = -Math.max(0, c) * 1.3 * amp - .06, kr = -Math.max(0, -c) * 1.3 * amp - .06, lean = -.14 * amp;
-  if (sit) { hip = -.27; tl = tr = 1.45; kl = kr = -1.35; lean = .08; } else if (cr) { hip = -.39; tl = 1.15 + s * .25 * amp; tr = 1.15 - s * .25 * amp; kl = kr = -2; lean = -.32; } else if (air) { tl = tr = -.35; kl = kr = -.7; lean = 0; } else if (ch) { tl = tr = .15; kl = kr = -.3; lean = 0; }
+  // 움직이는 방향: 뒤로 걷거나 옆걸음일 때 다리가 그쪽으로 움직인다.
+  if (!u.lp) u.lp = a.pos.clone();
+  if (dt > 0) { const dx = a.pos.x - u.lp.x, dz = a.pos.z - u.lp.z, n = Math.hypot(dx, dz); if (n > dt * .6) { const sy = Math.sin(a.yaw), cw = Math.cos(a.yaw); u.mf = lerp(u.mf == null ? 1 : u.mf, (-dx * sy - dz * cw) / n, .25); u.ms = lerp(u.ms || 0, (dx * cw - dz * sy) / n, .25); } u.lp.copy(a.pos); }
+  const F = u.mf == null ? 1 : u.mf, Sd = u.ms || 0;
+  const st = a.state, air = st === 'fall', ch = st === 'chute', sit = st === 'veh', swim = st === 'ground' && a.pos.y < -1.15, pr = (a.prone || swim) && !air && !ch && !sit, cr = a.crouch && !pr && !air && !ch && !sit, armed = a.wIdx >= 0 && !air && !ch && !sit && st !== 'down' && !swim;
+  const jump = st === 'ground' && a.onGround === false && !pr && !a.vault, run = spd > 5.4 && !cr && !pr && !jump && F > .3;
+  if (u.wasJ && !jump) u.land = 1; u.wasJ = jump; u.land = Math.max(0, (u.land || 0) - dt * 4.5); u.fl = Math.max(0, (u.fl || 0) - dt * 5);
+  const amp = Math.min(1, spd / 3) * (pr && !swim ? .35 : 1); u.ph += (swim ? Math.max(spd, 1.6) : spd) * dt * (cr ? 3.4 : run ? 2.15 : 2.5); const s = Math.sin(u.ph), c = Math.cos(u.ph), kn = run ? 1.75 : 1.3;
+  let hip = Math.abs(c) * (run ? .06 : .035) * amp - u.land * .14, tl = s * (run ? 1.08 : .85) * amp * F + u.land * .45, tr = -s * (run ? 1.08 : .85) * amp * F + u.land * .45, kl = -Math.max(0, c) * kn * amp - .06 - u.land * .8, kr = -Math.max(0, -c) * kn * amp - .06 - u.land * .8, lean = -(run ? .27 : .14) * amp * F - u.land * .12, sw = s * .3 * amp * Sd;
+  if (sit) { hip = -.27; tl = tr = 1.45; kl = kr = -1.35; lean = .08; } else if (cr) { hip = -.39; tl = 1.15 + s * .25 * amp; tr = 1.15 - s * .25 * amp; kl = kr = -2; lean = -.32; } else if (air) { tl = tr = -.35; kl = kr = -.7; lean = 0; } else if (ch) { tl = .2 + Math.sin(now() * 1.3) * .08; tr = .1 - Math.sin(now() * 1.3) * .08; kl = kr = -.35; lean = 0; }
+  else if (swim) { tl = s * .45; tr = -s * .45; kl = -.25 - Math.max(0, c) * .4; kr = -.25 - Math.max(0, -c) * .4; lean = 0; } else if (jump) { tl = .75; tr = .15; kl = -1.25; kr = -.45; lean = -.12; }
   // 자세는 한 번에 바뀌지 않고 부드럽게 넘어간다. 총을 들면 윗몸이 조준 방향을 따라 젖혀지고, 서 있을 때는 숨을 쉰다.
-  const kb = dt > 0 ? 1 - Math.exp(-dt * 15) : 1, B = (o, k2, v) => { o[k2] += (v - o[k2]) * kb; }, idle = Math.sin(now() * 1.7 + u.ph * .01 + (a.idx || 0)) * (1 - amp);
-  if (armed && !pr) lean += clamp(a.pitch || 0, -1, 1) * .42; if (!pr && !air && !sit) lean += idle * .012;
-  B(u.lL.rotation, 'x', tl); B(u.lR.rotation, 'x', tr); B(u.kL.rotation, 'x', kl); B(u.kR.rotation, 'x', kr); B(u.up.rotation, 'x', lean); u.up.rotation.y = pr || air || sit ? 0 : s * .09 * amp * (armed ? .4 : 1);
-  B(u.body.rotation, 'x', air ? -1.25 : pr ? -1.5 : 0); B(u.body.position, 'y', pr ? .2 : hip); u.chute.visible = ch; u.blob.visible = !Q.hi && (st === 'ground' || st === 'down'); if (pr) u.blob.scale.set(1, 1, 1.7); else u.blob.scale.set(1, 1, 1);
-  // 팔: 총을 들면 견착 자세, 권총은 두 손을 뻗고, 맨손이면 다리와 엇갈려 흔든다.
-  const side = armed && ITEMS[a.wIdx].slot === 'side'; let ax = -tl * .7, bx_ = -tr * .7, az = -.07, bz = .07, el = .25 + amp * .5, er = el;
-  if (pr) { ax = bx_ = 2.5; el = er = .2; az = .25; bz = -.25; }
-  else if (air) { ax = bx_ = .3; az = -1.15; bz = 1.15; el = er = .3; } else if (ch) { ax = bx_ = 2.75; el = er = .25; } else if (sit) { ax = bx_ = 1; el = er = .45; az = .12; bz = -.12; }
-  else if (side) { ax = bx_ = 1.38; az = .27; bz = -.27; el = er = .12; } else if (armed) { ax = 1.25; az = .55; el = .35; bx_ = .5; bz = -.35; er = 1.6; }
-  if (!armed && !pr && !air && !ch && !sit) { ax += idle * .03; bx_ -= idle * .03; }
+  const kb = dt > 0 ? 1 - Math.exp(-dt * 15) : 1, B = (o, k2, v) => { o[k2] += (v - o[k2]) * kb; }, tm = now() + (a.idx || 0) * 1.7, idle = Math.sin(tm * 1.7 + u.ph * .01) * (1 - amp), pit = clamp(a.pitch || 0, -1, 1);
+  if (armed && !pr) lean += pit * .42; if (!pr && !air && !sit) lean += idle * .012; lean += u.fl * .2;
+  B(u.lL.rotation, 'x', tl); B(u.lR.rotation, 'x', tr); B(u.lL.rotation, 'z', sw); B(u.lR.rotation, 'z', sw); B(u.kL.rotation, 'x', kl); B(u.kR.rotation, 'x', kr); B(u.up.rotation, 'x', lean);
+  const still = pr || air || sit || ch; u.up.rotation.y = still ? 0 : s * (run ? .16 : .09) * amp * (armed ? .4 : 1); B(u.up.rotation, 'z', (a.lean || 0) * -.2 - (still ? 0 : Sd * .05 * amp));
+  u.body.rotation.y = still ? 0 : -s * .06 * amp; B(u.body.rotation, 'z', still ? 0 : -Sd * .07 * amp + Math.sin(tm * .45) * .018 * (1 - amp)); // 골반은 윗몸과 반대로 틀리고, 서 있을 때는 무게 중심을 옮긴다
+  B(u.body.rotation, 'x', air ? -1.25 : swim ? -1.32 : pr ? -1.5 : 0); B(u.body.position, 'y', swim ? 1.08 + Math.sin(tm * 2) * .03 : pr ? .2 : hip); u.chute.visible = ch; u.blob.visible = !Q.hi && (st === 'ground' || st === 'down') && !swim; if (pr) u.blob.scale.set(1, 1, 1.7); else u.blob.scale.set(1, 1, 1);
+  // 무기 자세: 견착, 조준(눈높이), 달릴 때 낮춰 들기, 재장전
+  const side = armed && ITEMS[a.wIdx].slot === 'side', ads = armed && !run && (a.ads || (a.kind === 'remote' && a.fov < 60));
+  let rl = -1; if (armed && a.reloadT > 0) { if (!(u.rl0 >= a.reloadT)) u.rl0 = a.reloadT; rl = 1 - a.reloadT / u.rl0; } else u.rl0 = 0;
+  u.gun.visible = armed; const gp = u.gun.position, gr = u.gun.rotation;
+  if (armed) {
+    if (u.gw !== a.wIdx) { u.gw = a.wIdx; u.gun.geometry = gunGeo(a.wIdx); }
+    let px = .08, py = .36, pz = -.22, rx = 0, ry = 0, rz = 0; // 개머리판이 오른쪽 어깨에 닿는 자리
+    if (pr) { py = .78; pz = -.1; rx = 1.5; } else if (side) { if (run) { px = .2; py = .02; pz = -.2; rx = -1; } else { px = 0; py = .43; pz = -.5; } }
+    else if (run) { px = .03; py = .2; pz = -.27; rx = -.3; ry = .8; } else if (ads) { px = .055; py = .455; pz = -.21; }
+    if (rl >= 0 && !pr) { rx += .28; rz = .45; py -= .04; }
+    B(gp, 'x', px); B(gp, 'y', py); B(gp, 'z', pz); B(gr, 'y', ry); B(gr, 'z', rz); u.grx = u.grx == null ? rx : u.grx + (rx - u.grx) * kb; gr.x = u.grx;
+    if (u.kick > 0 && !pr) { u.kick = Math.max(0, u.kick - dt * 11); gp.z += u.kick * .02; gr.x = u.grx + u.kick * .07; }
+  }
+  const gpt = (x, y, z) => _iv.set(x, y, z).applyEuler(gr).add(gp);
+  // 팔: 총·운전대·낙하산 줄은 손이 그 자리에 닿게 풀고(IK), 맨손이면 다리와 엇갈려 흔든다.
+  let ax = -tl * .7, bx_ = -tr * .7, az = -.07, bz = .07, el = .25 + amp * .5, er = el, L = null, R = null;
+  if (armed) {
+    const q = gpt(0, -.045, .02); R = [q.x, q.y, q.z];
+    let lx, ly, lz; if (side) { const p = gpt(-.035, -.05, .035); lx = p.x; ly = p.y; lz = p.z; } else { const p = gpt(0, -.025, -(LGRIP[ITEMS[a.wIdx].type] || .22)); lx = p.x; ly = p.y; lz = p.z; }
+    if (rl >= 0 && !pr) { const p = gpt(0, -.2, -.1), mx = p.x, my = p.y, mz = p.z, t2 = rl < .25 ? 0 : rl < .5 ? (rl - .25) / .25 : rl < .75 ? 1 - (rl - .5) / .25 : 0, e = rl < .12 ? rl / .12 : rl > .88 ? (1 - rl) / .12 : 1; // 탄창으로 → 허리로 → 다시 탄창으로 → 앞손잡이로
+      const hx = lerp(mx, -.2, t2), hy = lerp(my, .02, t2), hz = lerp(mz, -.1, t2); lx = lerp(lx, hx, e); ly = lerp(ly, hy, e); lz = lerp(lz, hz, e); }
+    L = [lx, ly, lz];
+  } else if (sit) { const w = Math.sin(tm * 1.1) * .03; L = [-.17, .27 + w, -.42]; R = [.17, .27 - w, -.42]; }
+  else if (ch) { L = [-.34, .96, -.04]; R = [.34, .96, -.04]; }
+  else if (air) { ax = bx_ = .3; az = -1.15; bz = 1.15; el = er = .3; }
+  else if (swim) { ax = 1.7 + s * 1.25; bx_ = 1.7 - s * 1.25; az = .15; bz = -.15; el = .25 + Math.max(0, -c) * .9; er = .25 + Math.max(0, c) * .9; }
+  else if (pr) { ax = 2.5 + s * .45 * amp; bx_ = 2.5 - s * .45 * amp; el = er = .2; az = .25; bz = -.25; }
+  else if (jump) { ax = -.5; bx_ = .9; az = -.25; bz = .25; el = er = .9; }
+  else {
+    if (run) { ax = -s * 1.05 * F; bx_ = s * 1.05 * F; el = er = 1.4; az = -.12; bz = .12; } else { ax += idle * .03; bx_ -= idle * .03; }
+    if (a.punchT > 0) { const k = Math.sin(clamp(1 - a.punchT / .2, 0, 1) * Math.PI); R = [lerp(.2, .08, k), lerp(.28, .43, k), lerp(-.18, -.6, k)]; L = [-.16, .3, -.22]; } // 주먹·근접 무기 휘두르기
+    else if (a.gear && a.gear[3] === 2) { R = [.19, .15, -.36]; L = [-.1, .2, -.3]; } // 프라이팬을 앞에 든다
+    else if (a.heal) { const w = Math.sin(tm * 6) * .02; L = [-.02, .5 + w, -.2]; R = [.1, .3, -.28]; } // 치료·음료
+  }
+  if (L) { const k = armIK(L[0] + .262, L[1] - .46, L[2]); ax = k[0]; az = k[1]; el = k[2]; } if (R) { const k = armIK(R[0] - .262, R[1] - .46, R[2]); bx_ = k[0]; bz = k[1]; er = k[2]; }
   B(u.aL.rotation, 'x', ax); B(u.aL.rotation, 'z', az); B(u.aR.rotation, 'x', bx_); B(u.aR.rotation, 'z', bz); B(u.eL.rotation, 'x', el); B(u.eR.rotation, 'x', er);
-  u.gun.visible = armed; if (armed) { if (u.gw !== a.wIdx) { u.gw = a.wIdx; u.gun.geometry = gunGeo(a.wIdx); } if (pr) { u.gun.position.set(.15, .78, -.1); u.gun.rotation.x = 1.5; } else { u.gun.rotation.x = 0; if (side) u.gun.position.set(0, .5, -.6); else u.gun.position.set(.15, .37, -.37); if (u.kick > 0) { u.kick = Math.max(0, u.kick - dt * 11); u.gun.position.z += u.kick * .045; u.gun.rotation.x = u.kick * .07; } } }
+  // 머리: 조준 방향을 보고, 한가할 때는 둘러본다. 엎드리면 고개를 든다. 맞으면 움찔한다.
+  B(u.head.rotation, 'x', (pr ? (swim ? 1.0 : 1.05) : air ? .9 : pit * .3 - lean * .45) - u.fl * .25); B(u.head.rotation, 'y', still || armed || amp > .3 ? (still ? 0 : -u.up.rotation.y) : Math.sin(tm * .37) * .45 * Math.max(0, Math.sin(tm * .11))); B(u.head.rotation, 'z', ads && !side ? -.16 : 0);
   const g = a.gear || [0, 0, 0];
-  u.pan.visible = g[3] > 0; if (g[3] === 2) { u.pan.position.set(.05, .22, -.4); u.pan.rotation.set(Math.PI / 2, 0, 2.6); } else if (g[3]) { u.pan.position.set(0, .02, g[2] ? .3 : .17); u.pan.rotation.set(Math.PI / 2, 0, .5); }
+  u.pan.visible = g[3] > 0; if (g[3] === 2) { u.pan.position.set(.12, .2, -.52); u.pan.rotation.set(Math.PI / 2, 0, 2.9); } else if (g[3]) { u.pan.position.set(0, .02, g[2] ? .3 : .17); u.pan.rotation.set(Math.PI / 2, 0, .5); }
   u.helm.visible = g[0] > 0; if (g[0]) setVc(u.helm, 'l' + g[0]); u.vest.visible = g[1] > 0; if (g[1]) setVc(u.vest, 'l' + g[1]); u.pack.visible = g[2] > 0; if (g[2]) { setVc(u.pack, 'l' + g[2]); u.pack.scale.setScalar(.8 + g[2] * .1); }
 }
 function nameTag(text) {
@@ -474,7 +530,7 @@ function botShoot(b) {
     else { M.hostHits.push([++M.hitSeq, c.id, Math.round(dmg), b.wIdx, head ? 1 : 0, b.idx]); if (M.hostHits.length > 14) M.hostHits.shift(); }
   }
 }
-function noteHit(a) { M.lastHit = a.id; if (M.spect && spec.target !== a.id && M.t - (M.hitTT || -9) > 4) { M.hitTT = M.t; toast(a.name + ' 피격 · H를 누르면 이동'); } }
+function noteHit(a) { M.lastHit = a.id; if (a.model) a.model.userData.fl = 1; if (M.spect && spec.target !== a.id && M.t - (M.hitTT || -9) > 4) { M.hitTT = M.t; toast(a.name + ' 피격 · H를 누르면 이동'); } }
 function actorById(id) { if (me && id === me.id) return me; if (typeof id === 'string' && id[0] === 'b' && bots[+id.slice(1)]) return bots[+id.slice(1)]; return actors.get(id); }
 function damageBot(b, dmg, head, byId, byName, wIdx) {
   if (!b.alive) return; b.hp -= dmg * b.armor; noteHit(b);
@@ -662,6 +718,7 @@ function startHeal(def) {
   me.heal = { def, t: d.time, total: d.time }; me.reloadT = 0; me.ads = false;
 }
 function hurtMe(dmg, head, byId, byName, wname, src) {
+  if (me.model) me.model.userData.fl = 1;
   if (!me || !me.alive || me.state === 'plane') return;
   const slot = head ? 'helm' : 'vest', ar = me[slot];
   if (ar) { const ab = dmg * ARMOR_RED[ar.lvl]; ar.dur -= ab; dmg -= ab; if (ar.dur <= 0) { me[slot] = null; toast((head ? '헬멧' : '방탄조끼') + '이(가) 파괴되었습니다'); } }
@@ -1089,7 +1146,7 @@ function frame() {
   const k = 1 - Math.exp(-12 * dt);
   for (const a of actors.values()) { if (!a.alive) continue; const ox = a.pos.x, oz = a.pos.z; a.pos.lerp(a.tpos, k); if (a.tyaw != null) { let d = a.tyaw - a.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); a.yaw += d * k; } a.spd = lerp(a.spd, Math.hypot(a.pos.x - ox, a.pos.z - oz) / dt, .2); a.model.visible = a.state !== 'plane'; footstep(a, dt); if (a.tag) a.tag.visible = a.id !== spec.target; animHuman(a, dt, a.spd); }
   for (const b of bots) { if (!b.alive) continue; if (!M.host) { const ox = b.pos.x, oz = b.pos.z; b.pos.lerp(b.tpos, k); let d = b.tyaw - b.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); b.yaw += d * k; b.spd = lerp(b.spd, Math.hypot(b.pos.x - ox, b.pos.z - oz) / dt, .2); } b.model.visible = b.state !== 'plane' && b.pos.distanceToSquared(camera.position) < 640000; if (b.model.visible) { animHuman(b, dt, b.spd); footstep(b, dt); } }
-  if (me && me.alive) { animHuman(me, dt, me.state === 'ground' ? Math.hypot(me.vel.x, me.vel.z) : 0); if (me.punchT > 0) me.model.userData.aR.rotation.x = 1.5; }
+  if (me && me.alive) { animHuman(me, dt, me.state === 'ground' ? Math.hypot(me.vel.x, me.vel.z) : 0); }
   for (const v of vehicles) {
     if (!v.dead) { let h = v.vt.hp - v.dmgMine; for (const k in v.dmgBy) h -= v.dmgBy[k]; v.hp = h; if (h <= 0) { v.dead = true; v.speed = 0; boomFx(new V3(v.pos.x, v.pos.y + 1, v.pos.z)); { const bp = v.pos; if (me && me.alive && me.veh !== v) { const d = me.pos.distanceTo(bp); if (d < 8) hurtMe((1 - d / 8) * 100, false, null, null, '차량 폭발', bp); } if (M.host) for (const b of bots) { const d = b.pos.distanceTo(bp); if (b.alive && d < 8) damageBot(b, (1 - d / 8) * 100, false, null, null, -5); } } v.mesh.userData.vc = 0; v.mesh.material = lam(0x1a1a1a); for (const wm of v.mesh.userData.wh) { wm.userData.vc = 0; wm.material = v.mesh.material; } if (!v.vt.boat) { v.vy = 8.5; v.fz = (v.id % 2 ? 1 : -1) * (2.2 + (v.id % 3) * .5); } if (me && me.veh === v) { me.veh = null; me.pass = false; v.driver = null; me.state = 'ground'; me.onGround = false; hurtMe(150, false, null, null, '차량 폭발', null); } } }
     if (v.tpos && v.driver && (!me || me.veh !== v || me.pass)) { v.pos.lerp(v.tpos, k); let d = v.tyaw - v.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); v.yaw += d * k; } const s = Math.sin(v.yaw), c = Math.cos(v.yaw), u = v.mesh.userData, loc = me && me.veh === v && !me.pass, gy = v.vt.boat ? -.25 : Math.max(hAt(W, v.pos.x, v.pos.z), -1);
