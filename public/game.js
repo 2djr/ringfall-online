@@ -225,6 +225,7 @@ function makeHuman(col, v) {
   const aL = piv(up, -.262, .46, G.uarm), aR = piv(up, .262, .46, G.uarm), eL = piv(aL, 0, -.29, G.farm), eR = piv(aR, 0, -.29, G.farm), lL = piv(body, -.092, .92, G.thigh), lR = piv(body, .092, .92, G.thigh), kL = piv(lL, 0, -.43, G.shin), kR = piv(lR, 0, -.43, G.shin);
   const u = { body, up, lL, lR, kL, kR, aL, aR, eL, eR, ph: v, gw: -1 };
   u.gun = vmesh(gunGeo(0), 'b'); u.helm = vmesh(gearGeo('helm'), 'l1'); u.vest = vmesh(gearGeo('vest'), 'l1'); u.pack = vmesh(gearGeo('pack'), 'l1'); up.add(u.gun, u.helm, u.vest, u.pack);
+  u.pan = vmesh(mg('panw', () => [cy(0x3a3d42, .2, .18, .05, 0, 0, 0, 0, 0, 0, 1, 1, 12), cy(0x24262a, .18, .18, .052, 0, .005, 0, 0, 0, 0, 1, 1, 12), bx(0x6b4a2e, .045, .03, .3, 0, 0, -.33)]), 'b'); u.pan.visible = false; up.add(u.pan);
   u.chute = vmesh(gearGeo('chute'), 'b'); u.chute.castShadow = false; g.add(u.chute);
   u.blob = new THREE.Mesh(BLOBG, blobMat()); u.blob.position.y = .12; g.add(u.blob); g.userData = u; return g;
 }
@@ -248,6 +249,7 @@ function animHuman(a, dt, spd) {
   B(u.aL.rotation, 'x', ax); B(u.aL.rotation, 'z', az); B(u.aR.rotation, 'x', bx_); B(u.aR.rotation, 'z', bz); B(u.eL.rotation, 'x', el); B(u.eR.rotation, 'x', er);
   u.gun.visible = armed; if (armed) { if (u.gw !== a.wIdx) { u.gw = a.wIdx; u.gun.geometry = gunGeo(a.wIdx); } if (pr) { u.gun.position.set(.15, .78, -.1); u.gun.rotation.x = 1.5; } else { u.gun.rotation.x = 0; if (side) u.gun.position.set(0, .5, -.6); else u.gun.position.set(.15, .37, -.37); if (u.kick > 0) { u.kick = Math.max(0, u.kick - dt * 11); u.gun.position.z += u.kick * .045; u.gun.rotation.x = u.kick * .07; } } }
   const g = a.gear || [0, 0, 0];
+  u.pan.visible = g[3] > 0; if (g[3] === 2) { u.pan.position.set(.05, .22, -.4); u.pan.rotation.set(Math.PI / 2, 0, 2.6); } else if (g[3]) { u.pan.position.set(0, .02, g[2] ? .3 : .17); u.pan.rotation.set(Math.PI / 2, 0, .5); }
   u.helm.visible = g[0] > 0; if (g[0]) setVc(u.helm, 'l' + g[0]); u.vest.visible = g[1] > 0; if (g[1]) setVc(u.vest, 'l' + g[1]); u.pack.visible = g[2] > 0; if (g[2]) { setVc(u.pack, 'l' + g[2]); u.pack.scale.setScalar(.8 + g[2] * .1); }
 }
 function nameTag(text) {
@@ -466,6 +468,7 @@ function botShoot(b) {
   const end = eyeOf(c).add(new V3((Math.random() - .5) * 1.4, (Math.random() - .5) * 1.2 - .3, (Math.random() - .5) * 1.4));
   tracer(eyeOf(b), end); shotSound(b.pos, def); flash(b);
   if (Math.random() < p) {
+    { const pn = c.gear && c.gear[3], fd = pn ? -((c.pos.x - b.pos.x) * Math.sin(c.yaw) + (c.pos.z - b.pos.z) * Math.cos(c.yaw)) / (d || 1) : 0; if (pn && !c.prone && (pn === 1 ? fd > .35 : fd < -.35) && Math.random() < .4) { if (c === me) { beep(2600, .07, .08); toast('프라이팬이 총알을 막았습니다'); } return; } } // 봇의 총알도 프라이팬에 막힌다
     const head = Math.random() < .1, dmg = def.dmg * (def.pellets ? def.pellets * (d > 15 ? .35 : .8) : 1) * .55 * (head ? 2 : 1);
     if (c.kind === 'bot') damageBot(c, dmg, head, b.id, b.name, b.wIdx); else if (c === me) hurtMe(dmg, head, b.id, b.name, def.name, b.pos);
     else { M.hostHits.push([++M.hitSeq, c.id, Math.round(dmg), b.wIdx, head ? 1 : 0, b.idx]); if (M.hostHits.length > 14) M.hostHits.shift(); }
@@ -643,7 +646,7 @@ function pickup(it) {
   } else if (d.cat === 'vest' || d.cat === 'helm') {
     const c = me[d.cat]; if (c && (c.lvl > d.lvl || (c.lvl === d.lvl && c.dur >= it.n))) { toast('이미 더 좋은 장비를 착용 중입니다'); return; }
     if (c) dropLocal(c.def, Math.ceil(c.dur)); me[d.cat] = { lvl: d.lvl, dur: it.n, def: it.def };
-  } else if (d.cat === 'melee') { if (me.melee != null) dropLocal(me.melee, 1); me.melee = it.def; toast(d.name + ' 장착 · X로 꺼내 휘두릅니다'); }
+  } else if (d.cat === 'melee') { if (me.melee != null) dropLocal(me.melee, 1); me.melee = it.def; toast(d.k === 'pan' ? '프라이팬 장착 · 등에 메면 뒤에서, 손에 들면(X) 앞에서 오는 총알을 막습니다' : d.name + ' 장착 · X로 꺼내 휘두릅니다'); }
   else if (d.cat === 'pack') { if (me.pack >= d.lvl) { toast('이미 더 좋은 배낭이 있습니다'); return; } if (me.pack) dropLocal(IDX['pack' + me.pack], 1); me.pack = d.lvl; }
   else {
     const take = Math.min(it.n, Math.floor((PACK_CAP[me.pack] - bagWeight()) / d.wt + 1e-6)); if (take <= 0) { toast('가방이 가득 찼습니다'); return; }
@@ -695,15 +698,17 @@ function buildTargets() { const l = []; if (me && me.alive) l.push(me); for (con
 
 const fwdOf = (yaw, pitch, out) => (out || new V3()).set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
 function castShot(o, d, maxT) {
-  let best = rayWorld(W, o, d, maxT), hit = null, head = false, leg = false; // 다리에 맞으면 피해가 줄어든다
+  let best = rayWorld(W, o, d, maxT), hit = null, head = false, leg = false, pan = false; // 다리에 맞으면 피해가 줄어든다
   const test = a => {
     if (!a.alive || a === me || a.state === 'plane') return; const dx = a.pos.x - o.x, dz = a.pos.z - o.z; if (dx * dx + dz * dz > (best + 2) * (best + 2)) return;
-    const h = a.prone ? .45 : a.crouch ? 1.0 : 1.45, w = a.prone ? .75 : .33, p = a.pos; let t = rayBox(o, d, p.x - w, p.y, p.z - w, p.x + w, p.y + h, p.z + w); if (t < best) { best = t; hit = a; head = false; leg = !a.prone && o.y + d.y * t - p.y < h * .42; }
-    t = rayBox(o, d, p.x - .2, p.y + h, p.z - .2, p.x + .2, p.y + h + .34, p.z + .2); if (t < best) { best = t; hit = a; head = true; leg = false; }
+    const h = a.prone ? .45 : a.crouch ? 1.0 : 1.45, w = a.prone ? .75 : .33, p = a.pos; let t = rayBox(o, d, p.x - w, p.y, p.z - w, p.x + w, p.y + h, p.z + w); if (t < best) { best = t; hit = a; head = false; leg = !a.prone && o.y + d.y * t - p.y < h * .42;
+      // 프라이팬: 등에 메고 있으면 뒤에서 허리께로 오는 총알을, 손에 들고 있으면 앞에서 몸통으로 오는 총알을 튕겨 낸다.
+      const pn = a.gear && a.gear[3], fd = -(d.x * Math.sin(a.yaw) + d.z * Math.cos(a.yaw)), hy = (o.y + d.y * t - p.y) / h; pan = !!pn && !a.prone && (pn === 1 ? fd > .35 && hy > .42 && hy < .8 : fd < -.35 && hy > .5); }
+    t = rayBox(o, d, p.x - .2, p.y + h, p.z - .2, p.x + .2, p.y + h + .34, p.z + .2); if (t < best) { best = t; hit = a; head = true; leg = false; pan = false; }
   };
   for (const a of actors.values()) test(a); for (const b of bots) test(b);
   let veh = null; for (const v of vehicles) { if (me && me.veh === v) continue; const p = v.pos, t = rayBox(o, d, p.x - 1.5, p.y, p.z - 1.5, p.x + 1.5, p.y + 1.6, p.z + 1.5); if (t < best) { best = t; hit = null; veh = v; } }
-  return { t: best, hit, head, veh, leg: !!hit && leg };
+  return { t: best, hit, head, veh, leg: !!hit && leg, pan: !!hit && pan };
 }
 function registerHit(a, dmg, head, wIdx) {
   if (M.ts > 1 && teamOf(a) === M.team) return; // 팀원에게는 피해가 들어가지 않는다
@@ -1024,7 +1029,7 @@ function updateMe(dt) {
   if (me.boost > 0) { me.boost = Math.max(0, me.boost - dt * .55); me.hp = Math.min(100, me.hp + dt * .7); }
   const z = M.zone; M.outside = me.state !== 'plane' && Math.hypot(p.x - z.x, p.z - z.z) > z.r;
   if (M.outside && me.alive) { me.hp -= z.dmg * (1 + clamp((Math.hypot(p.x - z.x, p.z - z.z) - z.r) / 200, 0, 1)) * dt; if ((me.windT = (me.windT || 0) - dt) <= 0) { me.windT = 1.1; noise(.045, .9, 260); } if (me.hp <= 0) dieMe(null, null, '폭풍'); }
-  const w = me.alive && me.state !== 'down' ? curW() : null; me.wIdx = w ? w.d : -1; me.gear = [me.helm ? me.helm.lvl : 0, me.vest ? me.vest.lvl : 0, me.pack];
+  const w = me.alive && me.state !== 'down' ? curW() : null; me.wIdx = w ? w.d : -1; me.gear = [me.helm ? me.helm.lvl : 0, me.vest ? me.vest.lvl : 0, me.pack, me.melee === IDX.pan ? (me.cur < 0 && me.state === 'ground' ? 2 : 1) : 0];
 }
 const zoomLv = z => z >= 8 ? [8, 4, 2] : z >= 6 ? [6, 3] : z >= 3 ? [3, 1.5] : [z];
 function zoomOf() { const w = curW(); if (!w || !me.ads) return 1; const d = ITEMS[w.d]; if (w.atts.scope == null) return d.zoom || 1.3; const l = zoomLv(ITEMS[w.atts.scope].zoom); return l[(w.zi || 0) % l.length]; }
@@ -1108,6 +1113,7 @@ function frame() {
   W.drops.forEach((d, i) => { if (M.t < d.t) return; const g = M.dropMesh[i], y = Math.max(d.y, d.y + 260 - (M.t - d.t) * 9); g.visible = true; g.position.set(d.x, y, d.z); if (!M.drops[i]) { M.drops[i] = true; center('보급품 투하! 지도에서 빨간 표시를 확인하세요', 4); } if (y <= d.y && M.drops[i] !== 2) { M.drops[i] = 2; spawnLoot('a' + i, new V3(d.x + 1.8, d.y, d.z), i % 2 ? [[IDX.titan, 1], [IDX.a762, 40], [IDX.vest3, 250], [IDX.helm3, 230], [IDX.x8, 1], [IDX.medkit, 2], [IDX.pill, 2], [IDX.pack3, 1]] : [[IDX.volk, 1], [IDX.a762, 90], [IDX.vest3, 250], [IDX.helm3, 230], [IDX.x3, 1], [IDX.comp, 1], [IDX.extmag, 1], [IDX.adren, 2], [IDX.signal, 1], [IDX.fire, 2]]); } });
   bombard(); updateAreas(dt); nadeArc(); engineSound();
   if (M.motes) { const pa = M.motes.geometry.attributes.position, a = pa.array, c = camera.position; for (let i = 0; i < a.length; i += 3) { a[i] += (1.1 + Math.sin(M.t * .7 + i) * .5) * dt; a[i + 1] += Math.sin(M.t * .9 + i * 1.7) * .25 * dt; a[i + 2] += Math.cos(M.t * .5 + i) * .4 * dt; if (a[i] - c.x > 28) a[i] -= 56; else if (a[i] - c.x < -28) a[i] += 56; if (a[i + 2] - c.z > 28) a[i + 2] -= 56; else if (a[i + 2] - c.z < -28) a[i + 2] += 56; if (a[i + 1] - c.y > 8) a[i + 1] -= 16; else if (a[i + 1] - c.y < -8) a[i + 1] += 16; } pa.needsUpdate = true; }
+  if (frame.n % 12 === 5) { const c = camera.position, f = scene.fog.far * 1.05; for (const q of W.cull) q[0].layers.set(Math.hypot(q[1] - c.x, q[2] - c.y, q[3] - c.z) - q[4] > f ? 1 : 0); } // 안개에 완전히 묻힌 건물·나무 묶음은 건너뛴다
   updateFallers(dt); updateProps(dt); W.windU.value = M.t * (M.outside ? 2.2 : 1);
   if (frame.n % 22 === 3) W.drops.forEach((d, i) => { if (M.drops[i] === 2 && M.t - d.t < 190) puff(_mz.set(d.x + (Math.random() - .5), d.y + 2.2, d.z + (Math.random() - .5)), 0xd8403a, 2.4, 3.2, { g: 2, a: .6, v: new V3(.5, 3.2, .2) }); }); // 내려앉은 보급품의 붉은 연기
   for (let i = M.smokes.length - 1; i >= 0; i--) { const q = M.smokes[i], age = M.t - q.t0; if (age > 20) { scene.remove(q.m); M.smokes.splice(i, 1); continue; } q.m.scale.setScalar(Math.max(.01, Math.min(1, age / 2) * (age > 17 ? (20 - age) / 3 : 1))); }
@@ -1117,7 +1123,7 @@ function frame() {
     if (e.type === 'bullet') {
       const sp = e.v.length(), len = sp * dt, d = _f.copy(e.v).divideScalar(sp), res = castShot(e.p, d, len), tail = Math.min(e.dist, 14), pa = e.m.geometry.attributes.position;
       pa.setXYZ(0, e.p.x - d.x * tail, e.p.y - d.y * tail, e.p.z - d.z * tail); e.p.addScaledVector(d, res.t); pa.setXYZ(1, e.p.x, e.p.y, e.p.z); pa.needsUpdate = true; e.dist += res.t; e.v.y -= 9.8 * dt;
-      if (res.t < len) { e.t = 0; if (res.hit) puff(e.p, 0xc8322e, .34, .22, { g: 1.5, a: .9 }); else if (e.p.y < .05 && hAt(W, e.p.x, e.p.z) < -.2) { puff(e.p, 0xffffff, .5, .45, { g: 3, a: .8, vy: 2.5 }); puff(e.p, 0xdff2ff, .25, .5, { g: 1, a: .9, vy: 5 }); } else { puff(e.p, 0xbdb3a0, .32, .5, { g: 3, a: .75, vy: .7 }); puff(e.p, 0xfff0c0, .16, .06, { add: 1 }); } const dm = e.def.dmg * clamp(1.25 - e.dist / e.def.range * .5, .5, 1); if (res.hit) registerHit(res.hit, dm * (res.head ? (e.def.head || 2) : res.leg ? .6 : 1), res.head, e.wd); else if (res.veh) res.veh.dmgMine += dm * .6; }
+      if (res.t < len) { e.t = 0; if (res.pan) { res.hit = null; puff(e.p, 0xfff0c0, .5, .1, { add: 1 }); for (let i = 0; i < 3; i++) puff(e.p, 0xffd27a, .12, .3, { add: 1, g: 1, v: new V3((Math.random() - .5) * 8, 2 + Math.random() * 4, (Math.random() - .5) * 8) }); beep(2600, .07, .08 * clamp(1 - e.p.distanceTo(camera.position) / 150, .1, 1)); toast('프라이팬에 막혔습니다'); } if (res.hit) puff(e.p, 0xc8322e, .34, .22, { g: 1.5, a: .9 }); else if (e.p.y < .05 && hAt(W, e.p.x, e.p.z) < -.2) { puff(e.p, 0xffffff, .5, .45, { g: 3, a: .8, vy: 2.5 }); puff(e.p, 0xdff2ff, .25, .5, { g: 1, a: .9, vy: 5 }); } else { puff(e.p, 0xbdb3a0, .32, .5, { g: 3, a: .75, vy: .7 }); puff(e.p, 0xfff0c0, .16, .06, { add: 1 }); } const dm = e.def.dmg * clamp(1.25 - e.dist / e.def.range * .5, .5, 1); if (res.hit) registerHit(res.hit, dm * (res.head ? (e.def.head || 2) : res.leg ? .6 : 1), res.head, e.wd); else if (res.veh) res.veh.dmgMine += dm * .6; }
       else if (e.dist > e.def.range * 1.6) e.t = 0;
     } else if (e.type === 'nade') { e.v.y -= 15 * dt; e.m.position.addScaledVector(e.v, dt); bounceXZ(e.m.position, e.v, .12, .45); e.m.rotation.x += dt * 9; const g = Math.max(groundAt(W, e.m.position.x, e.m.position.z, e.m.position.y + .3), -1.2) + .1; if (e.m.position.y < g) { e.m.position.y = g; e.v.y *= -.35; e.v.x *= .6; e.v.z *= .6; if (e.nk === 1) e.t = 0; } if (e.t <= 0) { const q = e.m.position, t0 = r1(M.t); if (e.nk < 0) explode(q.clone()); else addArea(e.nk, r1(q.x), r1(q.y), r1(q.z), t0, me.id + '_' + t0, true, me.id, me.name); } }
     else if (e.type === 'spr') { e.m.position.addScaledVector(e.v, dt); if (e.g) e.v.y -= (e.s < 1 ? 20 : 1.2) * dt; const k = Math.max(0, e.t / e.life); e.m.scale.setScalar(e.s * (1 + (1 - k) * e.g)); e.m.material.opacity = e.a * k; }

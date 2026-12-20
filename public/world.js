@@ -104,7 +104,7 @@ const PACK_CAP = [120, 270, 370, 470], ARMOR_RED = [0, .3, .4, .55];
 function wpick(rnd, arr) { let s = 0; for (const a of arr) s += a[1]; let r = rnd() * s; for (const a of arr) { r -= a[1]; if (r <= 0) return a[0]; } return arr[0][0]; }
 function rollLoot(rnd) {
   const r = rnd(), lv = () => wpick(rnd, [[1, 55], [2, 32], [3, 13]]);
-  if (r < .04) return [IDX[wpick(rnd, [['pan', 1], ['blade', 1], ['bar', 1]])], 1];
+  if (r < .04) return [IDX[wpick(rnd, [['pan', 2], ['blade', 1], ['bar', 1]])], 1];
   if (r < .20) return [IDX[wpick(rnd, [['p9', 18], ['vex', 16], ['kara', 18], ['volk', 14], ['hammer', 12], ['lynx', 8], ['falcon', 6], ['wasp', 10], ['drum', 5], ['rex', 9]])], 1];
   if (r < .40) { const a = wpick(rnd, [['a9', 3], ['a556', 3], ['a762', 3], ['a12', 1.5]]); return [IDX[a], a === 'a12' ? 10 : 30]; }
   if (r < .58) { const h = wpick(rnd, [['bandage', 50], ['aid', 35], ['medkit', 15]]); return [IDX[h], h === 'bandage' ? 3 : 1]; }
@@ -118,8 +118,10 @@ function rollLoot(rnd) {
 
 // ---------- 박스 배치 메시 ----------
 class Batch {
-  constructor() { this.p = []; this.n = []; this.c = []; this.i = []; this.u = []; }
+  constructor() { this.cells = new Map(); }
+  // 160 m 칸마다 따로 모은다: 화면 밖이거나 안개 너머인 칸은 그리지 않는다.
   box(cx, cy, cz, sx, sy, sz, col) {
+    const ck = Math.floor(cx / 160) * 1000 + Math.floor(cz / 160); let T = this.cells.get(ck); if (!T) this.cells.set(ck, T = { p: [], n: [], c: [], i: [], u: [] });
     const x0 = cx - sx / 2, x1 = cx + sx / 2, y0 = cy - sy / 2, y1 = cy + sy / 2, z0 = cz - sz / 2, z1 = cz + sz / 2;
     const r = lin((col >> 16 & 255) / 255), g = lin((col >> 8 & 255) / 255), b = lin((col & 255) / 255);
     const F = [
@@ -127,18 +129,20 @@ class Batch {
       [0, 1, 0, 1, x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0], [0, -1, 0, .55, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1],
       [0, 0, 1, .93, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1], [0, 0, -1, .75, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0]];
     for (const f of F) {
-      const base = this.p.length / 3;
-      for (let k = 0; k < 4; k++) { this.p.push(f[4 + k * 3], f[5 + k * 3], f[6 + k * 3]); this.n.push(f[0], f[1], f[2]); this.c.push(r * f[3], g * f[3], b * f[3]); const X = f[4 + k * 3], Y = f[5 + k * 3], Z = f[6 + k * 3]; this.u.push((f[0] ? Z : X) / 3, (f[1] ? Z : Y) / 3); }
-      this.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      const base = T.p.length / 3;
+      for (let k = 0; k < 4; k++) { T.p.push(f[4 + k * 3], f[5 + k * 3], f[6 + k * 3]); T.n.push(f[0], f[1], f[2]); T.c.push(r * f[3], g * f[3], b * f[3]); const X = f[4 + k * 3], Y = f[5 + k * 3], Z = f[6 + k * 3]; T.u.push((f[0] ? Z : X) / 3, (f[1] ? Z : Y) / 3); }
+      T.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
   }
-  mesh(mat) {
+  meshes(mat) {
+    const out = []; for (const T of this.cells.values()) {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2));
-    g.setIndex(this.p.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(this.i, 1) : this.i);
-    const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; return m;
+    g.setAttribute('position', new THREE.Float32BufferAttribute(T.p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(T.n, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(T.c, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(T.u, 2));
+    g.setIndex(T.p.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(T.i, 1) : T.i);
+    const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; g.computeBoundingSphere(); out.push(m); }
+    return out;
   }
 }
 
@@ -562,8 +566,9 @@ function buildWorld(seed, scene) {
     const ax = rnd() < .5, len = 3 + Math.floor(rnd() * 5);
     for (let k = 0; k < len; k++) { if (rnd() < .12) continue; const sx = x + (ax ? k * 3 : 0), sz = z + (ax ? 0 : k * 3), h = hAt(W, sx, sz); if (h < 2) break; if (onRoad(sx, sz)) continue; solid(sx, h - 1.2, sz, ax ? 3 : .7, 2.5 + rnd() * .2, ax ? .7 : 3, 0x8d8a80); }
   }
-  const bm = dual(B.mesh(null), new THREE.MeshLambertMaterial({ vertexColors: true, map: T.wall }), new THREE.MeshStandardMaterial({ vertexColors: true, map: T.wall, roughness: .9, metalness: 0 })); bm.castShadow = bm.receiveShadow = true; scene.add(bm);
-  scene.add(Bg.mesh(new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: .34, depthWrite: false })));
+  W.cull = []; const culled = m => { const s = m.geometry.boundingSphere; W.cull.push([m, s.center.x + m.position.x, s.center.y, s.center.z + m.position.z, s.radius]); return m; }; // 안개 너머는 그리지 않을 것들
+  { const lo = new THREE.MeshLambertMaterial({ vertexColors: true, map: T.wall }), hi = new THREE.MeshStandardMaterial({ vertexColors: true, map: T.wall, roughness: .9, metalness: 0 }), gm = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: .34, depthWrite: false });
+    for (const bm of B.meshes(null)) { dual(culled(bm), lo, hi); bm.castShadow = bm.receiveShadow = true; scene.add(bm); } for (const m of Bg.meshes(gm)) scene.add(culled(m)); }
   { // 건물 둘레의 옅은 그림자: 건물이 땅에 붙어 보이게 한다.
     const P = [], U = [], I = []; for (const b of blds) { if (b.base == null) continue; const q = P.length / 3, w = b.w / 2 * 1.42 + .6, d = b.d / 2 * 1.42 + .6, y = b.base + .07; P.push(b.x - w, y, b.z - d, b.x + w, y, b.z - d, b.x + w, y, b.z + d, b.x - w, y, b.z + d); U.push(0, 0, 1, 0, 1, 1, 0, 1); I.push(q, q + 2, q + 1, q, q + 3, q + 2); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I);
@@ -589,7 +594,7 @@ function buildWorld(seed, scene) {
       const cx = Math.floor(k / 8) * 400 - HALF + 200, cz = (k % 8) * 400 - HALF + 200, g = geo.clone(); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 60, 0), 345);
       const m = new THREE.InstancedMesh(g, mat, arr.length); m.position.set(cx, 0, cz); m.updateMatrix(); m.matrixAutoUpdate = false;
       arr.forEach((it, i) => { place(it); dm.position.x -= cx; dm.position.z -= cz; dm.updateMatrix(); m.setMatrixAt(i, dm.matrix); if (color) m.setColorAt(i, color(it)); });
-      m.castShadow = !!shadow; scene.add(m); out.push(m);
+      m.castShadow = !!shadow; scene.add(m); out.push(culled(m));
     }
     return out;
   };
