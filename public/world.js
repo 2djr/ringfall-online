@@ -94,6 +94,10 @@ const ITEMS = [
   { k: 'signal', name: '보급 신호기', cat: 'util', wt: 8 },
   { k: 'adren', name: '각성 주사', cat: 'boost', wt: 6, boost: 100, time: 5 },
   { k: 'x8', name: '8배율 조준경', cat: 'att', as: 'scope', zoom: 8, wt: 7, fit: ['dmr', 'sr'] },
+  // 추가 총기: 연사가 빠른 기관단총, 탄창이 큰 경기관총, 한 발이 묵직한 리볼버
+  { k: 'wasp', name: '와스프 기관단총', cat: 'weapon', type: 'smg', slot: 'main', ammo: 'a9', dmg: 18, rpm: 1050, mag: 25, auto: 1, spread: 2.2, recoil: .5, range: 55, reload: 1.7, len: .5 },
+  { k: 'drum', name: '드럼 경기관총', cat: 'weapon', type: 'ar', slot: 'main', ammo: 'a556', dmg: 30, rpm: 780, mag: 75, auto: 1, spread: 1.9, recoil: .78, range: 200, reload: 4.6, len: .95 },
+  { k: 'rex', name: '렉스 리볼버', cat: 'weapon', type: 'pistol', slot: 'side', ammo: 'a762', dmg: 58, rpm: 110, mag: 6, auto: 0, spread: 1.2, recoil: 2, range: 90, reload: 2.8, len: .36 },
 ];
 const IDX = {}; ITEMS.forEach((d, i) => { d.i = i; IDX[d.k] = i; });
 const PACK_CAP = [120, 270, 370, 470], ARMOR_RED = [0, .3, .4, .55];
@@ -101,7 +105,7 @@ function wpick(rnd, arr) { let s = 0; for (const a of arr) s += a[1]; let r = rn
 function rollLoot(rnd) {
   const r = rnd(), lv = () => wpick(rnd, [[1, 55], [2, 32], [3, 13]]);
   if (r < .04) return [IDX[wpick(rnd, [['pan', 1], ['blade', 1], ['bar', 1]])], 1];
-  if (r < .20) return [IDX[wpick(rnd, [['p9', 20], ['vex', 20], ['kara', 18], ['volk', 14], ['hammer', 12], ['lynx', 8], ['falcon', 6]])], 1];
+  if (r < .20) return [IDX[wpick(rnd, [['p9', 18], ['vex', 16], ['kara', 18], ['volk', 14], ['hammer', 12], ['lynx', 8], ['falcon', 6], ['wasp', 10], ['drum', 5], ['rex', 9]])], 1];
   if (r < .40) { const a = wpick(rnd, [['a9', 3], ['a556', 3], ['a762', 3], ['a12', 1.5]]); return [IDX[a], a === 'a12' ? 10 : 30]; }
   if (r < .58) { const h = wpick(rnd, [['bandage', 50], ['aid', 35], ['medkit', 15]]); return [IDX[h], h === 'bandage' ? 3 : 1]; }
   if (r < .67) return [IDX[wpick(rnd, [['drink', 55], ['pill', 35], ['fuel', 16], ['adren', 4]])], 1];
