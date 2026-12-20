@@ -48,7 +48,7 @@
       box.innerHTML = '<b>친구와 팀 연습 방 · 코드 <span style="color:var(--amber);font-size:20px;letter-spacing:.12em">' + roomCode + '</span></b><span style="color:var(--dim)">친구에게 이 코드를 알려 주세요. 방을 만든 사람이 시작합니다.</span><button class="btn ghost" type="button" id="rfLeave">수업 방으로 돌아가기</button>';
       host.append(box); box.querySelector('#rfLeave').onclick = () => { location.search = ''; }; const ba = document.getElementById('btnAdmin'); if (ba) ba.hidden = true;
     } else {
-      box.innerHTML = '<button class="btn ghost" type="button" id="rfMake">친구와 팀 연습 방 만들기</button><input id="rfCode" maxlength="6" placeholder="방 코드" aria-label="방 코드" autocomplete="off" style="width:110px;text-transform:uppercase"><button class="btn ghost" type="button" id="rfJoin">코드로 입장</button>';
+      box.innerHTML = '<button class="btn ghost" type="button" id="rfMake">친구와 연습방 만들기</button><input id="rfCode" maxlength="6" placeholder="방 코드" aria-label="방 코드" autocomplete="off" style="width:110px;text-transform:uppercase"><button class="btn ghost" type="button" id="rfJoin">코드로 입장</button>';
       host.append(box);
       box.querySelector('#rfMake').onclick = () => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; location.search = '?room=' + Array.from(crypto.getRandomValues(new Uint8Array(5)), b => A[b % A.length]).join(''); };
       const go = () => { const v = box.querySelector('#rfCode').value.trim().toUpperCase(); if (/^[A-Z0-9]{4,6}$/.test(v)) location.search = '?room=' + v; else box.querySelector('#rfCode').focus(); };

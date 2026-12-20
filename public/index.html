@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>링폴 솔레아 섬 생존전</title>
 <meta name="claude:search" content="링폴은 브라우저에서 하는 3D 배틀로얄 생존 게임입니다. 수송기에서 낙하해 넓은 섬에서 무기와 장비를 줍고, 줄어드는 폭풍 안에서 마지막까지 살아남습니다. 대기실에 학생이 모이면 관리자가 동시에 시작시키고 학생 화면을 골라 관전할 수 있습니다. 봇전 혼자 연습도 됩니다.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;600&display=swap" rel="stylesheet">
 <style>
+@font-face{font-family:DoHyeon;src:url(DoHyeon.ttf) format("truetype");font-display:swap}
+@font-face{font-family:Pretendard;src:url(Pretendard.woff2) format("woff2");font-weight:100 900;font-display:swap}
 :root{ /* 한 가지 어두운 세계: 지형도 느낌의 짙은 청록 바탕, 호박색 강조, 폭풍은 보라 */
   --bg:#0f1b1e; --panel:rgba(14,24,27,.82); --line:rgba(255,255,255,.16); --ink:#eef3f1; --dim:#9fb0ad; --amber:#ffb629; --storm:#c77dff; --bad:#e5484d;
-  --display:"Black Han Sans","Apple SD Gothic Neo","Malgun Gothic",sans-serif; --body:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif; color-scheme:dark}
+  --display:DoHyeon,"Apple SD Gothic Neo","Malgun Gothic",sans-serif; --body:Pretendard,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif; color-scheme:dark}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:14px;user-select:none}
 [hidden]{display:none!important}
@@ -21,8 +21,6 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--amber);outline-
 /* 대기실 */
 #lobby{position:fixed;inset:0;z-index:20;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(240px,.7fr);grid-template-rows:1fr auto;gap:20px;padding:clamp(16px,4vw,48px);overflow:auto;
   background:radial-gradient(1200px 700px at 20% 10%,#1f4a4f 0,transparent 60%),repeating-radial-gradient(circle at 75% 60%,transparent 0 22px,rgba(255,255,255,.035) 22px 23px),var(--bg)}
-#lobby h1{font-family:var(--display);font-weight:400;font-size:clamp(56px,10vw,120px);line-height:.95;margin:0;color:var(--amber);letter-spacing:.02em}
-#lobby .sub{font-size:18px;color:var(--dim);margin:8px 0 28px}
 .lb-main{align-self:center;display:flex;flex-direction:column;gap:14px;max-width:520px}
 .lb-main form,.lb-main .rowx{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 input,select{font:inherit;background:#0a1315;border:1px solid var(--line);border-radius:4px;color:var(--ink);padding:10px 12px;min-width:0}
@@ -91,6 +89,52 @@ input,select{font:inherit;background:#0a1315;border:1px solid var(--line);border
 body.play,body.play #c{cursor:none}
 #clickhint{position:fixed;left:50%;top:34%;transform:translateX(-50%);z-index:7;padding:10px 16px;font-weight:600;text-align:center;pointer-events:none;max-width:90vw}
 #err{position:fixed;left:8px;bottom:8px;z-index:30;color:#ff9b9b;font-size:12px;background:#000a;padding:4px 8px}
+#lobby{background:linear-gradient(90deg,#def6fff5,#d9f3ffe6 24%,transparent 47%),#beeaff url(solea.png) 45% 15%/cover no-repeat;
+  grid-template-columns:minmax(430px,1fr) 1fr;padding:5vh 6vw;gap:16px;--dim:#285673;--ink:#103f59;--amber:#006fa5;--line:#227da744;color:var(--ink);color-scheme:light}
+.lb-main{max-width:456px;gap:12px}
+#lobby h1{font:normal clamp(94px,10vw,152px)/.88 var(--display);color:#0075b3;letter-spacing:-.055em;margin:0 0 0 -.045em}
+.mast{display:flex;align-items:center;gap:22px;margin-bottom:22px}
+.brand{font:normal 27px/1 var(--display);letter-spacing:.035em;color:#00659b}
+#lobby .sub{font-size:16px;letter-spacing:.04em;font-weight:600;margin:5px 0 0}
+#lobby{letter-spacing:-.02em;font-size:15px}
+#lobby .btn{font-weight:700;letter-spacing:-.02em;border-radius:3px}
+#lbStatus{font-size:14px}
+#btnAdmin{background:none;border-color:transparent;color:var(--dim);font-size:14px}
+#btnAdmin:hover{color:#005e91;text-decoration:underline}
+#lbBest:empty{display:none}
+.lb-main label{font-size:14px;color:var(--dim);order:2}
+.lb-main .rowx:has(#rfMake){border-top:1px solid var(--line);padding-top:16px}
+#nick::placeholder,#rfCode::placeholder{color:#486b80}
+#lobby input,#lobby select,.lb-side,.lb-help,#lobby .btn.ghost:not(#btnAdmin){background:#ffffffce;border-color:#318cba55;color:var(--ink)}
+#lobby .btn,#lobby input{min-height:44px}
+#lbJoin>*{min-height:54px!important}
+#btnJoin{font-size:17px;flex:1}
+#btnSolo,#rfMake{flex:1}
+#lobby .btn:not(.ghost){background:#0076b3;color:white}
+#lobby .btn:not(.ghost):enabled:hover{background:#005e91}
+#lobby .btn.ghost:not(#btnAdmin):enabled:hover{background:white;border-color:#0076b3}
+.btn:not(:disabled):hover{background:#ffda80;color:#15212d}
+.lb-side{align-self:start;justify-self:end;width:230px;max-height:38vh}
+.lb-side h2{margin:0}
+#lbCount{color:var(--amber)}
+.lb-help{justify-self:start;max-width:940px}
+.lb-help summary{cursor:pointer;color:var(--ink);font-weight:bold}
+.lb-help[open] summary{margin-bottom:10px;color:var(--amber)}
+#result .panel{border-top:3px solid var(--amber);background:#0a1b2df5}
+@media(max-width:849px),(max-aspect-ratio:6/5){
+ #lobby{grid-template-columns:1fr;padding:max(175px,49vw) 5vw 24px;background:linear-gradient(transparent 33vw,#d8f4ff 51vw,#ace5ff),#ace5ff url(solea.png) 90% top/144% auto no-repeat}
+ .lb-side,.lb-main{width:100%;max-width:490px;justify-self:center}
+ #lobby h1{font-size:80px}
+ #lobby .btn{padding:10px}
+ .mast{gap:14px;margin-bottom:10px}
+ .brand{font-size:21px}
+ #lobby .sub{font-size:13px}
+ #rfMake{flex-basis:100%}
+ #rfCode{flex:1}
+ .lb-help{align-self:start}
+ #lobby{align-content:start}
+ #lbJoin{min-width:0}
+}
 </style>
 </head>
 <body>
@@ -98,15 +142,15 @@ body.play,body.play #c{cursor:none}
 
 <div id="lobby">
   <div class="lb-main">
-    <div><h1>링폴</h1><p class="sub">솔레아 섬 생존전 · 폭풍이 조여 오기 전에 마지막 한 명이 되세요</p></div>
+    <div class="mast"><h1>링폴</h1><div><div class="brand">RINGFALL</div><p class="sub">솔레아 섬 생존전</p></div></div>
     <form id="joinForm"><div id="lbJoin" class="rowx" style="flex:1"><input id="nick" maxlength="12" placeholder="닉네임" aria-label="닉네임" autocomplete="off"><button class="btn" id="btnJoin">대기실 입장</button></div></form>
     <div id="lbWait" class="rowx" hidden><b>대기실에 입장했습니다.</b></div>
     <div id="lbAdmin" class="rowx" hidden><label for="teamN">방식</label><select id="teamN"><option value="1">개인전</option><option value="2">2인 팀</option><option value="3">3인 팀</option><option value="4">4인 팀</option></select><label for="botN">봇 수</label><input id="botN" type="number" min="0" max="30" value="20"><button class="btn" id="btnStart" type="button">게임 시작</button></div>
-    <div class="rowx"><button class="btn ghost" id="btnSolo" type="button">혼자 연습하기 (봇 39명)</button><button class="btn ghost" id="btnAdmin" type="button">관리자 모드</button></div>
+    <div class="rowx"><button class="btn ghost" id="btnSolo" type="button">혼자 연습　·　봇 39명</button><button class="btn ghost" id="btnAdmin" type="button">관리자 모드</button></div>
     <p id="lbStatus"></p>
   </div>
   <aside class="lb-side panel"><h2>대기실 <span id="lbCount">0명</span></h2><ul id="lbList"></ul></aside>
-  <div class="lb-help panel"><b>이동</b> WASD · <b>달리기</b> Shift · <b>점프/장애물 넘기</b> Space · <b>둘러보기</b> Alt · <b>숨 참기</b> Shift(조준경) · <b>앉기</b> C · <b>엎드리기</b> Z · <b>기울이기</b> Q E · <b>발사 모드</b> B · <b>사격</b> 왼쪽 클릭 · <b>조준</b> 오른쪽 클릭 · <b>재장전</b> R · <b>줍기/문/탑승/낙하</b> F · <b>무기</b> 1 2 3 · <b>수류탄</b> G(누르고 있으면 궤적, 떼면 던짐) · <b>연막탄</b> T · <b>화염병</b> Y · <b>섬광탄</b> U · <b>배율 전환</b> N · <b>조준점 표시</b> V · <b>자동 달리기</b> = · <b>기록판</b> K(탈락 뒤) · <b>회복</b> 5~9 · <b>가방</b> Tab · <b>지도</b> M · <b>전체 화면</b> P · <b>화질</b> O · 화면을 클릭하면 마우스가 고정되고 Esc로 풉니다. 키보드와 마우스가 필요합니다.</div>
+  <details class="lb-help panel"><summary>키보드 · 마우스 조작법</summary><b>이동</b> WASD · <b>달리기</b> Shift · <b>점프/장애물 넘기</b> Space · <b>둘러보기</b> Alt · <b>숨 참기</b> Shift(조준경) · <b>앉기</b> C · <b>엎드리기</b> Z · <b>기울이기</b> Q E · <b>발사 모드</b> B · <b>사격</b> 왼쪽 클릭 · <b>조준</b> 오른쪽 클릭 · <b>재장전</b> R · <b>줍기/문/탑승/낙하</b> F · <b>무기</b> 1 2 3 · <b>수류탄</b> G(누르고 있으면 궤적, 떼면 던짐) · <b>연막탄</b> T · <b>화염병</b> Y · <b>섬광탄</b> U · <b>배율 전환</b> N · <b>조준점 표시</b> V · <b>자동 달리기</b> = · <b>기록판</b> K(탈락 뒤) · <b>회복</b> 5~9 · <b>가방</b> Tab · <b>지도</b> M · <b>전체 화면</b> P · <b>화질</b> O · 화면을 클릭하면 마우스가 고정되고 Esc로 풉니다. 터치 조작은 대기실에서 선택하세요.</details>
 </div>
 
 <div id="topbar" hidden><div id="compass"></div><div id="zoneinfo"></div></div>

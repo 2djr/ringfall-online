@@ -4,7 +4,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 10000, ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
-const MAX_PEERS = 80, MAX_MSG = 8192, TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
+const MAX_PEERS = 80, MAX_MSG = 8192, TYPES = { '.png': 'image/png', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.svg': 'image/svg+xml', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
 // 내려 줄 파일은 시작할 때 읽어 둔 목록뿐이다(경로 조작 방지).
 const FILES = {};
 for (const f of fs.readdirSync(path.join(__dirname, 'public'))) FILES['/' + f] = { body: fs.readFileSync(path.join(__dirname, 'public', f)), type: TYPES[path.extname(f)] || 'application/octet-stream' };
