@@ -594,6 +594,8 @@ function buildWorld(seed, scene) {
     return out;
   };
   const leafMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: T.leaf, vertexColors: true });
+  W.windU = { value: 0 }; // 바람: 나무·덤불 윗부분이 제자리에서 흔들린다(충돌과는 무관)
+  leafMat.onBeforeCompile = s => { s.uniforms.wt = W.windU; s.vertexShader = 'uniform float wt;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\n float wp = instanceMatrix[3].x * .37 + instanceMatrix[3].z * .23, wk = max(0., position.y + 1.) * .035; transformed.x += sin(wt * 1.4 + wp + position.y) * wk; transformed.z += cos(wt * 1.1 + wp * 1.3) * wk * .7;\n#endif'); };
   // 잎과 바위는 아래쪽·안쪽이 어둡게 물들어 덩어리감이 생긴다.
   const grad = (g, lo, hi) => { const p = g.attributes.position, c = new Float32Array(p.count * 3); g.computeBoundingBox(); const y0 = g.boundingBox.min.y, y1 = g.boundingBox.max.y; for (let i = 0; i < p.count; i++) { const v = lin(lerp(lo, hi, (p.getY(i) - y0) / (y1 - y0))); c[i * 3] = c[i * 3 + 1] = c[i * 3 + 2] = v; } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; };
   const lump = (g, amt, sd) => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 1 + (hash2(Math.round(x * 50), Math.round(y * 50) + Math.round(z * 50) * 31, sd) - .5) * amt; p.setXYZ(i, x * k, y * k, z * k); } g.computeVertexNormals(); return g; };
