@@ -354,37 +354,44 @@ function buildWorld(seed, scene, env) {
   const water = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), new THREE.ShaderMaterial({ uniforms: W.waterU, fog: true, transparent: true, depthWrite: false,
     vertexShader: 'varying vec3 vW;\n#include <fog_pars_vertex>\nvoid main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;\n#include <fog_vertex>\n}',
     fragmentShader: 'uniform sampler2D dmap, nmap; uniform float t, sunK, lit; uniform vec3 sunDir, cSky, cHi; varying vec3 vW;\n#include <common>\n#include <fog_pars_fragment>\n#define fogDepth ds\nvoid main(){ vec2 p = vW.xz; float d = texture2D(dmap, p / 3200. + .5).r;\n vec2 n1 = texture2D(nmap, p * .11 + vec2(t * .03, t * .022)).xy * 2. - 1., n2 = texture2D(nmap, vec2(p.x * .031 + p.y * .018, p.y * .031 - p.x * .018) - vec2(t * .006, -t * .005)).xy * 2. - 1.;\n float ds = distance(vW, cameraPosition), nk = exp(-ds * .007); vec2 nn = n1 * nk * nk * nk + n2 * (.2 + nk * .9);\n vec3 n = normalize(vec3(nn.x, 7., nn.y)), v = normalize(cameraPosition - vW), r = reflect(-v, n);\n float fr = pow(1. - max(dot(n, v), 0.), 4.) * .6 + .04;\n vec3 col = mix(vec3(.05, .34, .33), vec3(.006, .085, .19), smoothstep(0., .7, d)) * lit * (1. + (nn.x + nn.y) * .16);\n col = mix(col, mix(cSky, cHi, smoothstep(0., .55, r.y)), fr);\n col += vec3(1., .93, .78) * pow(max(dot(r, sunDir), 0.), 90.) * sunK * 1.4;\n float wv = sin(d * 95. + t * 1.1 + n2.x * 1.6), foam = smoothstep(.1, .0, d) * smoothstep(.15, .95, wv + n1.x * .5) + smoothstep(.022, .0, d) * .7;\n foam = min(foam, 1.) * (.35 + .65 * nk); col = mix(col, vec3(.8) * lit, foam * .8);\n gl_FragColor = vec4(col, max(max(mix(.35, .97, smoothstep(0., .28, d)), fr), foam * .85));\n#include <tonemapping_fragment>\n#include <encodings_fragment>\n#include <fog_fragment>\n}' })); W.waterTex = T.water;
-  { // 도로 띠: 간선도로, 마을 순환로와 골목, 시설 순환로
-    const P = [], U = [], I = [];
-    const gmask = new Uint8Array(1600 * 1600); W.noGrass = (x, z) => gmask[clamp(Math.floor((z + HALF) / 2), 0, 1599) * 1600 + clamp(Math.floor((x + HALF) / 2), 0, 1599)]; const ribbon = (pts, wd, off) => {
-      let len = 0; const b0 = P.length / 3;
-      pts.forEach((p, i) => { { const r = Math.ceil(wd / 4 + 1), ci = Math.floor((p.x + HALF) / 2), cj = Math.floor((p.z + HALF) / 2); for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) if (ci + di >= 0 && ci + di < 1600 && cj + dj >= 0 && cj + dj < 1600) gmask[(cj + dj) * 1600 + ci + di] = 1; } const a = pts[Math.max(0, i - 1)], c = pts[Math.min(pts.length - 1, i + 1)], dl = Math.hypot(c.x - a.x, c.z - a.z) || 1, nx = -(c.z - a.z) / dl, nz = (c.x - a.x) / dl; if (i) len += Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z);
-        for (const s of [-1, 0, 1]) { const x = p.x + nx * s * wd / 2, z = p.z + nz * s * wd / 2; P.push(x, Math.max(hAt(W, x, z), hAt(W, p.x, p.z)) + off, z); U.push((s + 1) / 2, len / 8); }
-        if (i) { const q = b0 + i * 3; I.push(q - 3, q - 2, q, q - 2, q + 1, q, q - 2, q - 1, q + 1, q - 1, q + 2, q + 1); } });
-    };
-    for (const rs of roads) ribbon(rs, 7, .17);
-    const ring = (cx, cz, r, wd, off) => { const n = Math.ceil(r * 6.283 / 4), pts = []; for (let i = 0; i <= n; i++) pts.push({ x: cx + Math.cos(i / n * 6.283) * r, z: cz + Math.sin(i / n * 6.283) * r }); ribbon(pts, wd, off); };
+  { // 도로: 테두리(갓길과 흰 줄)를 먼저 깔고 그 위에 아스팔트를 덮는다. 길이 만나는 곳은 아스팔트가 서로의 테두리를 덮어 교차로 하나로 이어진다.
+    const gmask = new Uint8Array(1600 * 1600); W.noGrass = (x, z) => gmask[clamp(Math.floor((z + HALF) / 2), 0, 1599) * 1600 + clamp(Math.floor((x + HALF) / 2), 0, 1599)];
+    const ribs = [], ribbon = (pts, wd) => { ribs.push({ pts, hw: wd / 2 }); for (const p of pts) { const r = Math.ceil(wd / 4 + 1), ci = Math.floor((p.x + HALF) / 2), cj = Math.floor((p.z + HALF) / 2); for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) if (ci + di >= 0 && ci + di < 1600 && cj + dj >= 0 && cj + dj < 1600) gmask[(cj + dj) * 1600 + ci + di] = 1; } };
+    for (const rs of roads) ribbon(rs, 7);
+    const ring = (cx, cz, r, wd) => { const n = Math.ceil(r * 6.283 / 4), pts = []; for (let i = 0; i <= n; i++) pts.push({ x: cx + Math.cos(i / n * 6.283) * r, z: cz + Math.sin(i / n * 6.283) * r }); ribbon(pts, wd); };
     for (const t of W.towns) {
-      ring(t.x, t.z, t.R + 1, 5, .13); const m = Math.floor((t.R - 8) / 24);
-      for (let k = -m - 1; k <= m; k++) { const d = (k + .5) * 24, L = Math.sqrt(Math.max(0, (t.R + 1) * (t.R + 1) - d * d)); if (L < 6) continue;
-        const seg = (ax, az, bx, bz) => { const n = Math.ceil(2 * L / 6), pts = []; for (let i = 0; i <= n; i++) pts.push({ x: lerp(ax, bx, i / n), z: lerp(az, bz, i / n) }); ribbon(pts, 3.8, .09); };
+      ring(t.x, t.z, t.R + 1, 5); const m = Math.floor((t.R - 8) / 24);
+      for (let k = -m - 1; k <= m; k++) { const d = (k + .5) * 24; if (t.R + 1 - Math.abs(d) < 12) continue; // 순환로와 거의 나란히 겹치는 골목은 놓지 않는다
+        const L = Math.sqrt((t.R + 1) * (t.R + 1) - d * d), seg = (ax, az, bx, bz) => { const n = Math.ceil(2 * L / 6), pts = []; for (let i = 0; i <= n; i++) pts.push({ x: lerp(ax, bx, i / n), z: lerp(az, bz, i / n) }); ribbon(pts, 3.8); };
         seg(t.x + d, t.z - L, t.x + d, t.z + L); seg(t.x - L, t.z + d, t.x + L, t.z + d); }
     }
-    for (const m of W.marks) { ring(m.x, m.z, m.R + 4, 5, .13); if (m.type === 'base') for (const ax of [0, 1]) { const pts = []; for (let i = -154; i <= 154; i += 5.5) pts.push(ax ? { x: m.x + i, z: m.z } : { x: m.x, z: m.z + i }); ribbon(pts, 5, .1); } }
+    for (const m of W.marks) { ring(m.x, m.z, m.R + 4, 5); if (m.type === 'base') for (const ax of [0, 1]) { const pts = []; for (let i = -154; i <= 154; i += 5.5) pts.push(ax ? { x: m.x + i, z: m.z } : { x: m.x, z: m.z + i }); ribbon(pts, 5); } }
+    // 교차로 가까이에서는 가운데 점선을 지운다: 다른 길까지의 거리를 16 m 칸으로 나눠 찾는다.
+    const near = new Map(), nk = (i, j) => i * 1000 + j; ribs.forEach((r, id) => r.pts.forEach((p, i) => { const q = r.pts[i + 1]; if (!q) return; const k = nk(Math.floor(p.x / 16), Math.floor(p.z / 16)); if (!near.has(k)) near.set(k, []); near.get(k).push([id, p, q, r.hw]); }));
+    const open = (p, id) => { const ci = Math.floor(p.x / 16), cj = Math.floor(p.z / 16); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [o, a, b, hw] of near.get(nk(ci + i, cj + j)) || []) { if (o === id) continue; const dx = b.x - a.x, dz = b.z - a.z, t = clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1), 0, 1); if (Math.hypot(a.x + dx * t - p.x, a.z + dz * t - p.z) < hw + 3) return 0; } return 1; };
+    const layer = (cols, off) => { // cols(hw): 가로 위치 짝 [왼쪽, 오른쪽] 목록
+      const P = [], U = [], R = [], I = [];
+      ribs.forEach((r, id) => { let len = 0; const cs = cols(r.hw).flat(), nc = cs.length, b0 = P.length / 3; r.pts.forEach((p, i) => {
+        const a = r.pts[Math.max(0, i - 1)], c = r.pts[Math.min(r.pts.length - 1, i + 1)], dl = Math.hypot(c.x - a.x, c.z - a.z) || 1, nx = -(c.z - a.z) / dl, nz = (c.x - a.x) / dl, hc = hAt(W, p.x, p.z), op = open(p, id); if (i) len += Math.hypot(p.x - r.pts[i - 1].x, p.z - r.pts[i - 1].z);
+        const hs = [-1, 1].map(s => Math.max(hc, hAt(W, p.x + nx * s * r.hw, p.z + nz * s * r.hw)));
+        for (const u of cs) { const x = p.x + nx * u, z = p.z + nz * u; P.push(x, lerp(hc, hs[u < 0 ? 0 : 1], Math.abs(u) / r.hw) + off, z); U.push(x / 8, z / 8); R.push(u, len, op, r.hw); }
+        if (i) for (let k = 0; k < nc; k += 2) { const q = b0 + i * nc + k; I.push(q - nc, q - nc + 1, q, q - nc + 1, q + 1, q); }
+      }); });
+      return { P, U, R, I };
+    };
     const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), rr = mulberry32(77);
     x.fillStyle = '#55565a'; x.fillRect(0, 0, 256, 256);
     for (let i = 0; i < 9000; i++) { const v = 40 + rr() * 90; x.fillStyle = `rgba(${v},${v},${v + 4},.5)`; x.fillRect(rr() * 256, rr() * 256, 1 + rr() * 1.5, 1 + rr() * 1.5); }
-    for (let i = 0; i < 14; i++) { const g = x.createRadialGradient(0, 0, 0, 0, 0, 30); g.addColorStop(0, rr() < .5 ? 'rgba(20,20,22,.3)' : 'rgba(150,150,150,.16)'); g.addColorStop(1, 'rgba(80,80,80,0)'); x.save(); x.translate(30 + rr() * 196, rr() * 256); x.scale(1, 2.4); x.fillStyle = g; x.fillRect(-30, -30, 60, 60); x.restore(); }
-    for (const tx of [84, 172]) { const g = x.createLinearGradient(tx - 22, 0, tx + 22, 0); g.addColorStop(0, 'rgba(20,20,22,0)'); g.addColorStop(.5, 'rgba(20,20,22,.22)'); g.addColorStop(1, 'rgba(20,20,22,0)'); x.fillStyle = g; x.fillRect(tx - 22, 0, 44, 256); } // 바퀴 자국
+    for (let i = 0; i < 14; i++) { const g = x.createRadialGradient(0, 0, 0, 0, 0, 30); g.addColorStop(0, rr() < .5 ? 'rgba(20,20,22,.3)' : 'rgba(150,150,150,.16)'); g.addColorStop(1, 'rgba(80,80,80,0)'); x.save(); x.translate(30 + rr() * 196, 72 + rr() * 112); x.scale(1, 2.4); x.fillStyle = g; x.fillRect(-30, -30, 60, 60); x.restore(); }
     x.strokeStyle = 'rgba(18,18,20,.55)'; x.lineWidth = 1; for (let i = 0; i < 5; i++) { let px = 20 + rr() * 216, py = rr() * 256; x.beginPath(); x.moveTo(px, py); for (let k = 0; k < 7; k++) { px += (rr() - .5) * 22; py += 6 + rr() * 12; x.lineTo(px, py); } x.stroke(); }
-    const ln = (x0, w, y0, hh, a) => { for (let yy = y0; yy < y0 + hh; yy += 2) { x.fillStyle = `rgba(226,224,214,${a * (.7 + rr() * .3)})`; x.fillRect(x0 + rr(), yy, w - rr() * 1.5, 2); } };
-    ln(13, 9, 0, 256, .9); ln(234, 9, 0, 256, .9); ln(123, 10, 0, 118, .92);
-    { const g = x.createLinearGradient(0, 0, 9, 0); g.addColorStop(0, '#8d8a80'); g.addColorStop(1, 'rgba(120,116,104,0)'); x.fillStyle = g; x.fillRect(0, 0, 9, 256); x.save(); x.translate(256, 0); x.scale(-1, 1); x.fillRect(0, 0, 9, 256); x.restore(); }
     const rt = new THREE.CanvasTexture(c); rt.wrapS = rt.wrapT = THREE.RepeatWrapping; rt.encoding = THREE.sRGBEncoding; rt.anisotropy = 4;
-    const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); rg.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); rg.setIndex(I); rg.computeVertexNormals(); W.roadMask = gmask;
-    const rmat = roadMat(new THREE.MeshLambertMaterial({ map: rt, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })), cells = new Map();
-    for (let i = 0; i < I.length; i += 3) { const a = I[i] * 3, k = Math.floor(P[a] / 400) * 100 + Math.floor(P[a + 2] / 400); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(I[i], I[i + 1], I[i + 2]); }
-    for (const J of cells.values()) { const g = new THREE.BufferGeometry(); for (const k in rg.attributes) g.setAttribute(k, rg.attributes[k]); g.setIndex(J); const bb = new THREE.Box3(), v = new THREE.Vector3(); for (const e of J) bb.expandByPoint(v.set(P[e * 3], P[e * 3 + 1], P[e * 3 + 2])); g.boundingSphere = bb.getBoundingSphere(new THREE.Sphere()); const rm = culled(new THREE.Mesh(g, rmat)); rm.receiveShadow = true; rm.matrixAutoUpdate = false; scene.add(rm); }
+    W.roadMask = gmask;
+    for (const [cols, off, po] of [[h => [[-h, -h + .85], [h - .85, h]], .06, -2], [h => [[-h + .7, 0], [0, h - .7]], .08, -6]]) {
+      const { P, U, R, I } = layer(cols, off), rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); rg.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); rg.setAttribute('rd', new THREE.Float32BufferAttribute(R, 4)); rg.setIndex(I); rg.computeVertexNormals();
+      const rmat = roadMat(new THREE.MeshLambertMaterial({ map: rt, polygonOffset: true, polygonOffsetFactor: po, polygonOffsetUnits: po })), cells = new Map();
+      for (let i = 0; i < I.length; i += 3) { const a = I[i] * 3, k = Math.floor(P[a] / 400) * 100 + Math.floor(P[a + 2] / 400); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(I[i], I[i + 1], I[i + 2]); }
+      for (const J of cells.values()) { const g = new THREE.BufferGeometry(); for (const k in rg.attributes) g.setAttribute(k, rg.attributes[k]); g.setIndex(J); const bb = new THREE.Box3(), v = new THREE.Vector3(); for (const e of J) bb.expandByPoint(v.set(P[e * 3], P[e * 3 + 1], P[e * 3 + 2])); g.boundingSphere = bb.getBoundingSphere(new THREE.Sphere()); const rm = culled(new THREE.Mesh(g, rmat)); rm.receiveShadow = true; rm.matrixAutoUpdate = false; scene.add(rm); }
+    }
   } water.rotation.x = -Math.PI / 2; water.position.y = 0; scene.add(water);
 
   // 건물
@@ -396,6 +403,10 @@ function buildWorld(seed, scene, env) {
       const x = t.x + gx * 24 + (rnd() - .5) * 5, z = t.z + gz * 24 + (rnd() - .5) * 5;
       if (rnd() > .78 || Math.hypot(x - t.x, z - t.z) > t.R - 9) continue;
       blds.push({ x, z, w: 8 + Math.floor(rnd() * 7), d: 7 + Math.floor(rnd() * 6), h: rnd() < .2 ? 4.6 : 3.2, base: t.h, town: t }); const nb = blds[blds.length - 1]; nb.nf = nb.w >= 10 && rnd() < .7 ? (nb.w >= 11 && rnd() < .35 ? 3 : 2) : 1; if (rnd() < .09) { nb.ware = 1; nb.nf = 1; nb.w = 18; nb.d = 13; nb.h = 6.2; }
+      { // 골목과 순환로를 밟지 않게 블록 안으로 밀어 넣는다
+        const fit = (v, h) => clamp(v, -Math.max(0, 9.9 - h), Math.max(0, 9.9 - h)), cx = gx * 24, cz = gz * 24; let ox = fit(x - t.x - cx, nb.w / 2), oz = fit(z - t.z - cz, nb.d / 2);
+        const over = Math.hypot(Math.abs(cx + ox) + nb.w / 2, Math.abs(cz + oz) + nb.d / 2) - (t.R - 2); if (over > 0) { const l = Math.hypot(cx, cz) || 1; ox = fit(ox - cx / l * over * 1.3, nb.w / 2); oz = fit(oz - cz / l * over * 1.3, nb.d / 2); }
+        nb.x = t.x + cx + ox; nb.z = t.z + cz + oz; }
     }
     const va = rnd() * 6.28; t.va = va; { const gx = t.x + Math.cos(va + .8) * (t.R + 13), gz = t.z + Math.sin(va + .8) * (t.R + 13); t.gas = [gx, gz]; blds.push({ x: gx - 8.5, z: gz, w: 5, d: 5, h: 3.2, base: t.h, nf: 1 }); W.vehSpots.push([gx + 1.5, gz + 6]); }
     W.vehSpots.push([t.x + Math.cos(va) * (t.R + 1), t.z + Math.sin(va) * (t.R + 1)]);

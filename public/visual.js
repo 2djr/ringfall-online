@@ -106,8 +106,9 @@ function groundMat(m) {
 // 길: 땅과 같은 그림자를 받는다.
 function roadMat(m) {
   m.onBeforeCompile = s => {
-    s.uniforms.bake = VIS.bake; s.uniforms.uHi = VIS.hi; s.uniforms.uCam = VIS.cam; s.vertexShader = 'varying vec3 vWp;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWp = position;');
-    s.fragmentShader = BAKE_GLSL + sunCut(s.fragmentShader).replace('#include <map_fragment>', '#include <map_fragment>\n vec4 bk = texture2D(bake, vWp.xz / 3200. + .5); float bsh = bakeSun(bk.r, distance(vWp, uCam)); diffuseColor.rgb *= (.7 + bk.g * .35) * (.62 + .38 * bk.r);');
+    s.uniforms.bake = VIS.bake; s.uniforms.uHi = VIS.hi; s.uniforms.uCam = VIS.cam; s.vertexShader = 'attribute vec4 rd; varying vec4 vRd; varying vec3 vWp;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWp = position; vRd = rd;');
+    // vRd: 가운데에서의 거리(m), 길이(m), 교차로 밖이면 1, 길 반너비. 흰 줄과 갓길, 바퀴 자국을 여기서 그린다.
+    s.fragmentShader = 'varying vec4 vRd;\n' + BAKE_GLSL + sunCut(s.fragmentShader).replace('#include <map_fragment>', '#include <map_fragment>\n float au = abs(vRd.x), ed = vRd.w - au, aa = fwidth(vRd.x) + .01, gr = .65 + diffuseColor.g * 1.6; diffuseColor.rgb *= 1. - .22 * vRd.z * (1. - smoothstep(.1, .55, abs(au - vRd.w * .42)));\n float ln = smoothstep(.3 - aa, .3 + aa, ed) * (1. - smoothstep(.58 - aa, .58 + aa, ed)), ds = (1. - smoothstep(.13 - aa, .13 + aa, au)) * step(fract(vRd.y / 8.), .46) * step(.99, vRd.z) * min(1., .26 / aa);\n diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(.26, .25, .21) * gr, 1. - smoothstep(.0, .3, ed)), vec3(.72, .71, .66) * min(gr, 1.), max(ln, ds) * .9);\n vec4 bk = texture2D(bake, vWp.xz / 3200. + .5); float bsh = bakeSun(bk.r, distance(vWp, uCam)); diffuseColor.rgb *= (.7 + bk.g * .35) * (.62 + .38 * bk.r);');
   }; return m;
 }
 // 건물: 정점마다 적힌 번호로 겉면 질감을 고른다.
