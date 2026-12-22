@@ -110,6 +110,11 @@ body.play,body.play #c{cursor:none}
 #lbJoin>*{min-height:54px!important}
 #btnJoin{font-size:17px;flex:1}
 #btnSolo,#rfMake{flex:1}
+.chn{font-size:14px;font-weight:700;margin-bottom:6px}
+.chg{display:grid;grid-template-columns:repeat(10,1fr);gap:4px}
+.chg button{aspect-ratio:1;padding:0;border:1px solid #318cba55;border-radius:4px;background:#ffffffce url(chars.webp) 0 0/1000% 200% no-repeat}
+.chg button:hover{border-color:#0076b3}
+.chg button[aria-pressed=true]{border-color:#0076b3;box-shadow:0 0 0 2px #0076b3;background-color:#cdeaff}
 #lobby .btn:not(.ghost){background:#0076b3;color:white}
 #lobby .btn:not(.ghost):enabled:hover{background:#005e91}
 #lobby .btn.ghost:not(#btnAdmin):enabled:hover{background:white;border-color:#0076b3}
@@ -197,6 +202,7 @@ body.play,body.play #c{cursor:none}
 <script src="three.min.js"></script>
 <script src="net.js"></script>
 <script src="world.js"></script>
+<script src="models.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

@@ -1,13 +1,16 @@
 // 링폴 온라인 서버: 게임 파일을 내려 주고, 접속자끼리 상태를 중계한다.
 // 게임 판정은 각 브라우저가 하고 서버는 전달만 한다. 관리자만 시작/종료 신호를 보낼 수 있다.
-const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 10000, ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
-const MAX_PEERS = 80, MAX_MSG = 8192, TYPES = { '.png': 'image/png', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.svg': 'image/svg+xml', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
+const MAX_PEERS = 80, MAX_MSG = 8192, TYPES = { '.png': 'image/png', '.webp': 'image/webp', '.bin': 'application/octet-stream', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.svg': 'image/svg+xml', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
 // 내려 줄 파일은 시작할 때 읽어 둔 목록뿐이다(경로 조작 방지).
 const FILES = {};
-for (const f of fs.readdirSync(path.join(__dirname, 'public'))) FILES['/' + f] = { body: fs.readFileSync(path.join(__dirname, 'public', f)), type: TYPES[path.extname(f)] || 'application/octet-stream' };
+for (const f of fs.readdirSync(path.join(__dirname, 'public'))) {
+  const body = fs.readFileSync(path.join(__dirname, 'public', f)), ext = path.extname(f);
+  FILES['/' + f] = { body, type: TYPES[ext] || 'application/octet-stream', gz: /^\.(js|html|bin|ttf)$/.test(ext) ? zlib.gzipSync(body) : null, tag: '"' + crypto.createHash('sha1').update(body).digest('hex').slice(0, 16) + '"' };
+}
 if (!ADMIN_PASSWORD) console.warn('ADMIN_PASSWORD 환경 변수가 없어 관리자 모드를 쓸 수 없습니다.');
 
 const server = http.createServer((req, res) => {
@@ -15,7 +18,11 @@ const server = http.createServer((req, res) => {
   if (p === '/healthz') { res.writeHead(200).end('ok'); return; }
   const f = FILES[p === '/' ? '/index.html' : p];
   if (!f) { res.writeHead(404).end('not found'); return; }
-  res.writeHead(200, { 'content-type': f.type, 'cache-control': 'no-cache' }).end(f.body);
+  // 바뀌지 않은 파일은 다시 보내지 않는다. 압축 여부에 따라 앞단이 W/를 붙일 수 있어 값만 비교한다.
+  const h = { 'content-type': f.type, 'cache-control': 'no-cache', etag: f.tag, vary: 'accept-encoding' };
+  if ((req.headers['if-none-match'] || '').includes(f.tag)) { res.writeHead(304, h).end(); return; }
+  const gz = f.gz && /\bgzip\b/.test(req.headers['accept-encoding'] || ''); if (gz) h['content-encoding'] = 'gzip';
+  res.writeHead(200, h).end(gz ? f.gz : f.body);
 });
 
 const wss = new WebSocketServer({ server, maxPayload: MAX_MSG });
