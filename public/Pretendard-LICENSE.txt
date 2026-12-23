@@ -1,6 +1,8 @@
 Copyright (c) 2021, Kil Hyung-jin (https://github.com/orioncactus/pretendard),
 with Reserved Font Name Pretendard.
 
+
+링폴의 rfsans.woff2는 Pretendard에서 자주 쓰는 한글 2350자와 기호만 남기고 이름을 "RF Sans"로 바꾼 수정본입니다.
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
 https://scripts.sil.org/OFL

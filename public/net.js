@@ -24,7 +24,7 @@
         if (roomCode) admin = !!m.owner; // 연습 방은 만든 사람이 방장
         const pw = getPw(); if (pw && !roomCode) admin = await auth(pw); // 새로고침이나 재접속 뒤에도 관리자 유지
         send({ t: 'pres', pr: mine }); firstOpen();
-      } else if (m.t === 'pres') { const j = [], u = []; for (const [pid, pr] of m.u) { if (pid === id) continue; const p = mk(pid, pr); (peers.has(pid) ? u : j).push(p); peers.set(pid, p); } if (j.length || u.length) fire(j, u, []); }
+      } else if (m.t === 'pres') { const j = [], u = []; for (const [pid, d] of m.u) { if (pid === id) continue; const old = peers.get(pid), pr = Object.assign({}, old && old.presence); for (const k in d) { if (d[k] === null) delete pr[k]; else pr[k] = d[k]; } const p = mk(pid, pr); /* 바뀐 항목만 온다 */ (peers.has(pid) ? u : j).push(p); peers.set(pid, p); } if (j.length || u.length) fire(j, u, []); }
       else if (m.t === 'left') { const p = peers.get(m.peer); if (p) { peers.delete(m.peer); fire([], [], [p]); } }
       else if (m.t === 'emit') { for (const f of tops[m.topic] || []) f({ peer: m.peer, sameTab: false, topic: m.topic, data: m.data }); }
       else if (m.t === 'admin') { if (adminWait) adminWait(!!m.ok); adminWait = null; }

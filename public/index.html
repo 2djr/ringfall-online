@@ -6,11 +6,11 @@
 <title>링폴 솔레아 섬 생존전</title>
 <meta name="claude:search" content="링폴은 브라우저에서 하는 3D 배틀로얄 생존 게임입니다. 수송기에서 낙하해 넓은 섬에서 무기와 장비를 줍고, 줄어드는 폭풍 안에서 마지막까지 살아남습니다. 대기실에 학생이 모이면 관리자가 동시에 시작시키고 학생 화면을 골라 관전할 수 있습니다. 봇전 혼자 연습도 됩니다.">
 <style>
-@font-face{font-family:DoHyeon;src:url(DoHyeon.ttf) format("truetype");font-display:swap}
-@font-face{font-family:Pretendard;src:url(Pretendard.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:DoHyeon;src:url(DoHyeon.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"RF Sans";src:url(rfsans.woff2) format("woff2");font-weight:100 900;font-display:swap}
 :root{ /* 한 가지 어두운 세계: 지형도 느낌의 짙은 청록 바탕, 호박색 강조, 폭풍은 보라 */
   --bg:#0f1b1e; --panel:rgba(14,24,27,.82); --line:rgba(255,255,255,.16); --ink:#eef3f1; --dim:#9fb0ad; --amber:#ffb629; --storm:#c77dff; --bad:#e5484d;
-  --display:DoHyeon,"Apple SD Gothic Neo","Malgun Gothic",sans-serif; --body:Pretendard,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif; color-scheme:dark}
+  --display:DoHyeon,"Apple SD Gothic Neo","Malgun Gothic",sans-serif; --body:"RF Sans","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif; color-scheme:dark}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:14px;user-select:none}
 [hidden]{display:none!important}
@@ -89,7 +89,7 @@ input,select{font:inherit;background:#0a1315;border:1px solid var(--line);border
 body.play,body.play #c{cursor:none}
 #clickhint{position:fixed;left:50%;top:34%;transform:translateX(-50%);z-index:7;padding:10px 16px;font-weight:600;text-align:center;pointer-events:none;max-width:90vw}
 #err{position:fixed;left:8px;bottom:8px;z-index:30;color:#ff9b9b;font-size:12px;background:#000a;padding:4px 8px}
-#lobby{background:linear-gradient(90deg,#def6fff5,#d9f3ffe6 24%,transparent 47%),#beeaff url(solea.png) 45% 15%/cover no-repeat;
+#lobby{background:linear-gradient(90deg,#def6fff5,#d9f3ffe6 24%,transparent 47%),#beeaff url(solea.webp) 45% 15%/cover no-repeat;
   grid-template-columns:minmax(430px,1fr) 1fr;padding:5vh 6vw;gap:16px;--dim:#285673;--ink:#103f59;--amber:#006fa5;--line:#227da744;color:var(--ink);color-scheme:light}
 .lb-main{max-width:456px;gap:12px}
 #lobby h1{font:normal clamp(94px,10vw,152px)/.88 var(--display);color:#0075b3;letter-spacing:-.055em;margin:0 0 0 -.045em}
@@ -127,7 +127,7 @@ body.play,body.play #c{cursor:none}
 .lb-help[open] summary{margin-bottom:10px;color:var(--amber)}
 #result .panel{border-top:3px solid var(--amber);background:#0a1b2df5}
 @media(max-width:849px),(max-aspect-ratio:6/5){
- #lobby{grid-template-columns:1fr;padding:max(175px,49vw) 5vw 24px;background:linear-gradient(transparent 33vw,#d8f4ff 51vw,#ace5ff),#ace5ff url(solea.png) 90% top/144% auto no-repeat}
+ #lobby{grid-template-columns:1fr;padding:max(175px,49vw) 5vw 24px;background:linear-gradient(transparent 33vw,#d8f4ff 51vw,#ace5ff),#ace5ff url(solea.webp) 90% top/144% auto no-repeat}
  .lb-side,.lb-main{width:100%;max-width:490px;justify-self:center}
  #lobby h1{font-size:80px}
  #lobby .btn{padding:10px}

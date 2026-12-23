@@ -8,8 +8,9 @@ const MAX_PEERS = 80, MAX_MSG = 8192, TYPES = { '.png': 'image/png', '.webp': 'i
 // 내려 줄 파일은 시작할 때 읽어 둔 목록뿐이다(경로 조작 방지).
 const FILES = {};
 for (const f of fs.readdirSync(path.join(__dirname, 'public'))) {
-  const body = fs.readFileSync(path.join(__dirname, 'public', f)), ext = path.extname(f);
-  FILES['/' + f] = { body, type: TYPES[ext] || 'application/octet-stream', gz: /^\.(js|html|bin|ttf)$/.test(ext) ? zlib.gzipSync(body) : null, tag: '"' + crypto.createHash('sha1').update(body).digest('hex').slice(0, 16) + '"' };
+  // 이름이 .br로 끝나는 파일은 미리 압축해 둔 것이다. 풀어서 원래 이름으로 내놓되, 브라우저가 받을 수 있으면 압축된 채로 보낸다.
+  const file = fs.readFileSync(path.join(__dirname, 'public', f)), br = f.endsWith('.br') ? file : null, name = br ? f.slice(0, -3) : f, body = br ? zlib.brotliDecompressSync(file) : file, ext = path.extname(name);
+  FILES['/' + name] = { body, br, type: TYPES[ext] || 'application/octet-stream', gz: /^\.(js|html|bin|ttf)$/.test(ext) ? zlib.gzipSync(body) : null, tag: '"' + crypto.createHash('sha1').update(body).digest('hex').slice(0, 16) + '"' };
 }
 if (!ADMIN_PASSWORD) console.warn('ADMIN_PASSWORD 환경 변수가 없어 관리자 모드를 쓸 수 없습니다.');
 
@@ -21,14 +22,14 @@ const server = http.createServer((req, res) => {
   // 바뀌지 않은 파일은 다시 보내지 않는다. 압축 여부에 따라 앞단이 W/를 붙일 수 있어 값만 비교한다.
   const h = { 'content-type': f.type, 'cache-control': 'no-cache', etag: f.tag, vary: 'accept-encoding' };
   if ((req.headers['if-none-match'] || '').includes(f.tag)) { res.writeHead(304, h).end(); return; }
-  const gz = f.gz && /\bgzip\b/.test(req.headers['accept-encoding'] || ''); if (gz) h['content-encoding'] = 'gzip';
-  res.writeHead(200, h).end(gz ? f.gz : f.body);
+  const ae = req.headers['accept-encoding'] || '', enc = f.br && /\bbr\b/.test(ae) ? 'br' : f.gz && /\bgzip\b/.test(ae) ? 'gzip' : ''; if (enc) h['content-encoding'] = enc;
+  res.writeHead(200, h).end(enc === 'br' ? f.br : enc ? f.gz : f.body);
 });
 
-const wss = new WebSocketServer({ server, maxPayload: MAX_MSG });
+const wss = new WebSocketServer({ server, maxPayload: MAX_MSG, perMessageDeflate: { threshold: 256, zlibDeflateOptions: { level: 1 } } }); // Render가 한 달에 보내 주는 양이 5GB라서 압축한다. 무료 서버는 CPU가 0.1개라 가장 가벼운 단계로
 // 방: ''는 수업 방(관리자 = 비밀번호). 그 밖의 코드는 학생이 만든 연습 방으로, 처음 들어온 사람이 방장이 되어 시작 신호를 보낼 수 있다.
 const MAX_ROOMS = 60, MAX_ROOM_PEERS = 16, rooms = new Map();
-const newRoom = () => ({ peers: new Map(), dirty: new Set(), banned: new Set(), owner: null }); // peers: id -> { ws, pr, admin, tries }
+const newRoom = () => ({ peers: new Map(), dirty: new Set(), banned: new Set(), owner: null }); // peers: id -> { ws, pr, sent, admin, tries }. sent는 모두에게 마지막으로 알린 상태
 rooms.set('', newRoom());
 const sendAll = (R, msg, except) => { const s = JSON.stringify(msg); for (const p of R.peers.values()) if (p !== except && p.ws.readyState === 1) p.ws.send(s); };
 const samePw = pw => { const a = crypto.createHash('sha256').update(String(pw)).digest(), b = crypto.createHash('sha256').update(ADMIN_PASSWORD).digest(); return !!ADMIN_PASSWORD && crypto.timingSafeEqual(a, b); };
@@ -47,8 +48,8 @@ wss.on('connection', ws => {
       const old = R.peers.get(m.id);
       if (!old && R.peers.size >= (code ? MAX_ROOM_PEERS : MAX_PEERS)) { ws.send(JSON.stringify({ t: 'full' })); ws.close(); return; }
       if (old) old.ws.close();
-      me = { id: m.id, ws, pr: old ? old.pr : {}, admin: !!code && R.owner === m.id, tries: 0 }; R.peers.set(me.id, me);
-      ws.send(JSON.stringify({ t: 'hello', owner: me.admin, peers: [...R.peers.values()].filter(p => p !== me).map(p => [p.id, p.pr]) }));
+      me = { id: m.id, ws, pr: old ? old.pr : {}, sent: old && old.sent, admin: !!code && R.owner === m.id, tries: 0 }; R.peers.set(me.id, me);
+      ws.send(JSON.stringify({ t: 'hello', owner: me.admin, peers: [...R.peers.values()].filter(p => p !== me && p.sent).map(p => [p.id, p.sent]) }));
       return;
     }
     if (m.t === 'pres' && m.pr && typeof m.pr === 'object' && !Array.isArray(m.pr)) { if (R.banned.has(me.id) && m.pr.r === 'p') m.pr.r = '-'; me.pr = m.pr; R.dirty.add(me.id); } // 강퇴된 사람은 참가자로 표시되지 않는다
@@ -65,7 +66,9 @@ wss.on('connection', ws => {
   ws.on('close', () => { if (me && R.peers.get(me.id) === me) { R.peers.delete(me.id); R.dirty.delete(me.id); sendAll(R, { t: 'left', peer: me.id }); if (code && !R.peers.size) setTimeout(() => { if (!R.peers.size && rooms.get(code) === R) rooms.delete(code); }, 30000); } }); // 방장이 새로고침해도 30초 안에 돌아오면 방이 남는다
   ws.on('error', () => { });
 });
-// 상태 변화는 50ms마다 묶어서 보낸다.
-setInterval(() => { for (const R of rooms.values()) { if (!R.dirty.size) continue; const u = []; for (const id of R.dirty) { const p = R.peers.get(id); if (p) u.push([id, p.pr]); } R.dirty.clear(); const s = JSON.stringify({ t: 'pres', u }); for (const p of R.peers.values()) if (p.ws.readyState === 1) p.ws.send(s); } }, 50);
+// 상태에서 바뀐 항목만 고른다. 없어진 항목은 null. 처음 알리는 사람이면 전부.
+const diff = (a, b) => { const d = {}; for (const k in b) if (!a || JSON.stringify(a[k]) !== JSON.stringify(b[k])) d[k] = b[k]; for (const k in a) if (!(k in b)) d[k] = null; return d; };
+// 상태 변화는 100ms마다 묶어서, 바뀐 것만 보낸다. 게임도 100ms마다 보내므로 더 자주 돌려도 새 내용이 없다.
+setInterval(() => { for (const R of rooms.values()) { if (!R.dirty.size) continue; const u = []; for (const id of R.dirty) { const p = R.peers.get(id); if (!p) continue; const d = diff(p.sent, p.pr); if (!p.sent || Object.keys(d).length) u.push([id, d]); p.sent = p.pr; } R.dirty.clear(); if (!u.length) continue; const s = JSON.stringify({ t: 'pres', u }); for (const p of R.peers.values()) if (p.ws.readyState === 1) p.ws.send(s); } }, 100);
 
 server.listen(PORT, () => console.log('링폴 서버 시작: 포트 ' + PORT));
