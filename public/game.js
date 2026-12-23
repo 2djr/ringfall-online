@@ -5,17 +5,26 @@ const T_PLANE = 8, BASE_FOV = 72, VEL = { pistol: 380, smg: 400, ar: 800, sg: 36
 const S = { ping: {}, pingN: {}, myPing: null, admin: false, room: null, myPeer: null, hostPeer: null, name: '', joined: false, peers: [], hostSeen: -99, hostState: null, netReady: false };
 let sun = null, sky = null, slowT = 0, grass = null, grassAt = null;
 // 화질: 크롬북은 성능 우선으로 시작하고, 느리면 자동으로 낮춘다. O 키로 직접 바꾼다.
-const Q = { hi: !/CrOS/.test(navigator.userAgent), manual: false, pr: 1 };
-try { const s = localStorage.getItem('rf_q'); if (s) { Q.hi = s === 'hi'; Q.manual = true; } } catch (e) { }
+// 화질: 크롬북과 내장 그래픽은 성능 우선으로 시작한다. pr은 해상도 배율로, 화면이 느리면 단계적으로 낮춘다(adapt).
+const LOW_GPU = /CrOS|Android/.test(navigator.userAgent) || (() => { try { const g = document.createElement('canvas').getContext('webgl'), e = g.getExtension('WEBGL_debug_renderer_info'), n = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER)); const x = g.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); return /Intel|Mali|Adreno|PowerVR|SwiftShader|llvmpipe|Basic Render|Radeon(\(TM\))? (Graphics|Vega|R\d)/i.test(n) && !/Arc/.test(n); } catch (e) { return true; } })();
+const PR = { lo: [.85, .7, .55], hi: [1.25, 1, .8] };
+const Q = { hi: !LOW_GPU, manual: false, lv: 0, get pr() { return PR[this.hi ? 'hi' : 'lo'][this.lv]; } };
+try { const s = localStorage.getItem('rf_q'); if (s) { Q.hi = s === 'hi'; } } catch (e) { }
 function applyQ() {
   if (!scene || !W) return;
   for (const [m, lo, hi] of W.sw) m.material = Q.hi ? hi : lo;
   scene.traverse(o => { if (o.userData.vc) o.material = vcMat(o.userData.vc); });
-  sun.castShadow = Q.hi; VIS.hi.value = Q.hi ? 1 : 0; VIS.rLeaf.value = Q.hi ? 140 : Q.pr < .8 ? 45 : 92; grassAt = null; if (grass) grass.visible = Q.hi || Q.pr >= .8;
-  const fk = M && M.wx ? M.wx.fk : 1; scene.fog.near = (Q.hi ? 110 : 100) * fk; scene.fog.far = (Q.hi ? 1000 : 850) * fk; camera.far = Q.hi ? 4500 : 4200; camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Q.hi ? Math.min(devicePixelRatio || 1, 1.5) : Q.pr); resize();
+  sun.castShadow = Q.hi; VIS.hi.value = Q.hi ? 1 : 0; VIS.rLeaf.value = Q.hi ? 110 : [60, 45, 30][Q.lv]; grassAt = null; if (grass) grass.visible = Q.hi && Q.lv < 2; renderer.shadowMap.autoUpdate = false;
+  const fk = M && M.wx ? M.wx.fk : 1; scene.fog.near = (Q.hi ? 110 : 90) * fk; scene.fog.far = (Q.hi ? 900 : 650) * fk; camera.far = Q.hi ? 4500 : 4200; camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Q.hi ? Math.min(devicePixelRatio || 1, Q.pr) : Q.pr); resize();
 }
-function setQ(hi, manual) { Q.hi = hi; Q.pr = 1; slowT = 0; if (manual) { Q.manual = true; try { localStorage.setItem('rf_q', hi ? 'hi' : 'lo'); } catch (e) { } } applyQ(); toast(hi ? '고화질 (O 키로 변경)' : '성능 우선 화질 (O 키로 변경)'); }
+// 실제 프레임 간격의 평균이 45 fps에 못 미치면 2초마다 한 단계씩 낮춘다. 직접 고른 고화질(이번에 O를 누름)은 해상도만 낮춘다.
+let avgF = .016;
+function adapt(raw) {
+  if (raw > .5) return; avgF = lerp(avgF, Math.min(raw, .1), .05); slowT = avgF > 1 / 45 ? slowT + raw : 0; if (slowT < 2) return; slowT = 0;
+  if (Q.lv < 2) { Q.lv++; applyQ(); } else if (Q.hi && !Q.manual) setQ(false);
+}
+function setQ(hi, manual) { Q.hi = hi; Q.lv = 0; slowT = 0; avgF = .016; if (manual) { Q.manual = true; try { localStorage.setItem('rf_q', hi ? 'hi' : 'lo'); } catch (e) { } } applyQ(); toast(hi ? '고화질 (O 키로 변경)' : '성능 우선 화질 (O 키로 변경)'); }
 let renderer, scene, camera, W = null, M = null, me = null, bots = [], vehicles = [], lastFrame = 0, AC = null;
 const actors = new Map(), items = new Map(), keys = {}, fx = [];
 let locked = false, mouseL = false, invOpen = false, mapOpen = false, spec = { target: null, pos: new V3(0, 300, 0), yaw: 0, pitch: -.5 };
@@ -86,10 +95,10 @@ function addSky(wx) {
     vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
     fragmentShader: 'uniform sampler2D map; uniform float t, cov, op; uniform vec3 col, shade; varying vec3 vW;\nvoid main(){ vec2 p = vW.xz * .00016 + vec2(t * .0011, t * .0004); float d = texture2D(map, p).r * .62 + texture2D(map, p * 3.1 + vec2(.3, .7) - vec2(t * .001, 0.)).r * .38, d2 = texture2D(map, p + vec2(.012, .008)).r;\n float a = smoothstep(cov, cov + .3, d) * op * (1. - smoothstep(2600., 6600., distance(vW.xz, cameraPosition.xz)));\n gl_FragColor = vec4(mix(shade, col, clamp(.5 + (d - d2) * 5. + (1. - smoothstep(cov, cov + .5, d)) * .5, 0., 1.)), a);\n#include <tonemapping_fragment>\n#include <encodings_fragment>\n}' }));
   cl.rotation.x = Math.PI / 2; cl.position.y = 760; cl.frustumCulled = false; cl.renderOrder = -1; sky.add(cl); M.cloud = cl;
-  sky.renderOrder = -10;
+  sky.renderOrder = 5; disc.renderOrder = 6; // 하늘은 맨 뒤에 그려, 땅과 건물에 가린 화소는 칠하지 않는다
   // 수평선의 먼 산줄기 두 겹: 안개빛에 거의 잠겨 섬 바깥 세상이 있는 것처럼 보인다.
   { const P = [], C = [], I = [], fg = new THREE.Color(wx.fog), hz = new THREE.Color(wx.hi); [[3850, 330, .3, 3], [3750, 210, .48, 8]].forEach(([R, H, k, sd]) => { const n = 140, b = P.length / 3, c = fg.clone().lerp(hz, k); for (let i = 0; i <= n; i++) { const a = i / n * 6.283, q = i % n / n * 14, h = Math.max(0, vnoise(q % 14, sd, 5) * .7 + vnoise(q * 4 % 56, sd, 6) * .3 - .3) * H * 1.6; P.push(Math.cos(a) * R, -60, Math.sin(a) * R, Math.cos(a) * R, h, Math.sin(a) * R); C.push(fg.r, fg.g, fg.b, c.r, c.g, c.b); if (i) { const e = b + i * 2; I.push(e - 2, e - 1, e, e, e - 1, e + 1); } } });
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I); const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, depthWrite: false, side: THREE.DoubleSide })); m.frustumCulled = false; m.renderOrder = -9; sky.add(m); M.hills = m; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I); const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, depthWrite: false, side: THREE.DoubleSide })); m.frustumCulled = false; m.renderOrder = 7; sky.add(m); M.hills = m; }
 }
 // 풀: 카메라 주변에만 깔고, 움직이면 다시 놓는다. 땅 색을 물려받아 땅과 이어져 보인다.
 function initGrass() {
@@ -468,7 +477,7 @@ const crateMesh = (c, s) => vmesh(mg('crate' + c + s, () => [bx(c, s, s * .7, s 
 // ---------- 아이템 ----------
 function addItem(id, def, n, x, y, z, extra) {
   if (M.gone.has(id) || items.has(id)) return;
-  const it = Object.assign({ id, def, n, pos: new V3(x, y, z) }, extra || {}); it.mesh = itemMesh(def); it.mesh.position.set(x, y + .12, z); it.mesh.rotation.y = (x * 7 + z * 3) % 6; it.mesh.visible = false; scene.add(it.mesh); items.set(id, it);
+  const it = Object.assign({ id, def, n, pos: new V3(x, y, z) }, extra || {}); it.mesh = itemMesh(def); it.mesh.position.set(x, y + .12, z); it.mesh.rotation.y = (x * 7 + z * 3) % 6; it.mesh.visible = false; it.mesh.matrixAutoUpdate = false; it.mesh.updateMatrix(); it.mesh.matrixWorldNeedsUpdate = true; scene.add(it.mesh); items.set(id, it);
 }
 function removeItem(id, mine) { M.gone.add(id); const it = items.get(id); if (it) { scene.remove(it.mesh); items.delete(id); } if (mine && String(id)[0] !== 'L') { M.picked.push(id); if (M.picked.length > 250) M.picked.shift(); } }
 function spawnLoot(prefix, pos, list) { if (/^[bd]/.test(prefix) && list.length) { const m = crateMesh(0x4d5a3c, .8); m.position.set(pos.x, Math.max(groundAt(W, pos.x, pos.z, pos.y + .6), pos.y - .5), pos.z); m.rotation.y = pos.x * 3; scene.add(m); } list.forEach((e, i) => { const a = i * 2.4, r = .6 + (i % 3) * .5, x = pos.x + Math.cos(a) * r, z = pos.z + Math.sin(a) * r; addItem(prefix + '_' + i, e[0], e[1], x, Math.max(groundAt(W, x, z, pos.y + .6), pos.y - .5), z); }); }
@@ -1238,12 +1247,12 @@ function updateCamera(dt) {
 // ---------- 프레임 ----------
 function frame() {
   requestAnimationFrame(frame); if (!M || !W) return;
-  const t = now(), dt = Math.min(.05, t - lastFrame); lastFrame = t; M.t = t - M.t0; M.zone = zoneAt(W, M.t); buildTargets();
+  const t = now(), raw = t - lastFrame, dt = Math.min(.05, raw); lastFrame = t; M.t = t - M.t0; M.zone = zoneAt(W, M.t); buildTargets();
   if (me) updateMe(dt); if (M.host) updateBots(dt);
   // 원격 플레이어와 봇 보간
   const k = 1 - Math.exp(-12 * dt);
   for (const a of actors.values()) { if (!a.alive) continue; const ox = a.pos.x, oz = a.pos.z; a.pos.lerp(a.tpos, k); if (a.tyaw != null) { let d = a.tyaw - a.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); a.yaw += d * k; } a.spd = lerp(a.spd, Math.hypot(a.pos.x - ox, a.pos.z - oz) / dt, .2); a.model.visible = a.state !== 'plane'; footstep(a, dt); if (a.tag) a.tag.visible = a.id !== spec.target; animHuman(a, dt, a.spd); }
-  for (const b of bots) { if (!b.alive) continue; if (!M.host) { const ox = b.pos.x, oz = b.pos.z; b.pos.lerp(b.tpos, k); let d = b.tyaw - b.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); b.yaw += d * k; b.spd = lerp(b.spd, Math.hypot(b.pos.x - ox, b.pos.z - oz) / dt, .2); } b.model.visible = b.state !== 'plane' && b.pos.distanceToSquared(camera.position) < 640000; if (b.model.visible) { animHuman(b, dt, b.spd); footstep(b, dt); } }
+  for (const b of bots) { if (!b.alive) continue; if (!M.host) { const ox = b.pos.x, oz = b.pos.z; b.pos.lerp(b.tpos, k); let d = b.tyaw - b.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); b.yaw += d * k; b.spd = lerp(b.spd, Math.hypot(b.pos.x - ox, b.pos.z - oz) / dt, .2); } b.model.visible = b.state !== 'plane' && b.pos.distanceToSquared(camera.position) < Math.min(640000, scene.fog.far ** 2); if (b.model.visible) { animHuman(b, dt, b.spd); footstep(b, dt); } }
   if (me && me.alive) { animHuman(me, dt, me.state === 'ground' ? Math.hypot(me.vel.x, me.vel.z) : 0); }
   for (const v of vehicles) {
     if (!v.dead) { let h = v.vt.hp - v.dmgMine; for (const k in v.dmgBy) h -= v.dmgBy[k]; v.hp = h; if (h <= 0) { v.dead = true; v.speed = 0; boomFx(new V3(v.pos.x, v.pos.y + 1, v.pos.z)); { const bp = v.pos; if (me && me.alive && me.veh !== v) { const d = me.pos.distanceTo(bp); if (d < 8) hurtMe((1 - d / 8) * 100, false, null, null, '차량 폭발', bp); } if (M.host) for (const b of bots) { const d = b.pos.distanceTo(bp); if (b.alive && d < 8) damageBot(b, (1 - d / 8) * 100, false, null, null, -5); } } v.mesh.userData.vc = 0; v.mesh.material = lam(0x1a1a1a); for (const wm of v.mesh.userData.wh) { wm.userData.vc = 0; wm.material = v.mesh.material; } if (!v.vt.boat) { v.vy = 8.5; v.fz = (v.id % 2 ? 1 : -1) * (2.2 + (v.id % 3) * .5); } if (me && me.veh === v) { me.veh = null; me.pass = false; v.driver = null; me.state = 'ground'; me.onGround = false; hurtMe(150, false, null, null, '차량 폭발', null); } } }
@@ -1269,7 +1278,7 @@ function frame() {
   W.drops.forEach((d, i) => { if (M.t < d.t) return; const g = M.dropMesh[i], y = Math.max(d.y, d.y + 260 - (M.t - d.t) * 9); g.visible = true; g.position.set(d.x, y, d.z); if (!M.drops[i]) { M.drops[i] = true; center('보급품 투하! 지도에서 빨간 표시를 확인하세요', 4); } if (y <= d.y && M.drops[i] !== 2) { M.drops[i] = 2; spawnLoot('a' + i, new V3(d.x + 1.8, d.y, d.z), i % 2 ? [[IDX.titan, 1], [IDX.a762, 40], [IDX.vest3, 250], [IDX.helm3, 230], [IDX.x8, 1], [IDX.medkit, 2], [IDX.pill, 2], [IDX.pack3, 1]] : [[IDX.volk, 1], [IDX.a762, 90], [IDX.vest3, 250], [IDX.helm3, 230], [IDX.x3, 1], [IDX.comp, 1], [IDX.extmag, 1], [IDX.adren, 2], [IDX.signal, 1], [IDX.fire, 2]]); } });
   bombard(); updateAreas(dt); nadeArc(); engineSound();
   if (M.motes) { const pa = M.motes.geometry.attributes.position, a = pa.array, c = camera.position; for (let i = 0; i < a.length; i += 3) { a[i] += (1.1 + Math.sin(M.t * .7 + i) * .5) * dt; a[i + 1] += Math.sin(M.t * .9 + i * 1.7) * .25 * dt; a[i + 2] += Math.cos(M.t * .5 + i) * .4 * dt; if (a[i] - c.x > 28) a[i] -= 56; else if (a[i] - c.x < -28) a[i] += 56; if (a[i + 2] - c.z > 28) a[i + 2] -= 56; else if (a[i + 2] - c.z < -28) a[i + 2] += 56; if (a[i + 1] - c.y > 8) a[i + 1] -= 16; else if (a[i + 1] - c.y < -8) a[i + 1] += 16; } pa.needsUpdate = true; }
-  if (frame.n % 12 === 5) { const c = camera.position, f = scene.fog.far * 1.05; for (const q of W.cull) q[0].layers.set(Math.hypot(q[1] - c.x, q[2] - c.y, q[3] - c.z) - q[4] > f ? 1 : 0); } // 안개에 완전히 묻힌 건물·나무 묶음은 건너뛴다
+  if (frame.n % 12 === 5) { const c = camera.position, f = scene.fog.far * 1.02, sm = Q.hi ? 1.3 : 1; for (const q of W.cull) q[0].layers.set(Math.hypot(q[1] - c.x, q[2] - c.y, q[3] - c.z) - q[4] > Math.min(f, (q[5] || 1e9) * sm) ? 1 : 0); } // 안개에 완전히 묻힌 건물·나무 묶음은 건너뛴다
   updateFallers(dt); updateProps(dt); VIS.wind.value = M.t * (M.outside ? 2.2 : 1);
   if (frame.n % 22 === 3) W.drops.forEach((d, i) => { if (M.drops[i] === 2 && M.t - d.t < 190) puff(_mz.set(d.x + (Math.random() - .5), d.y + 2.2, d.z + (Math.random() - .5)), 0xd8403a, 2.4, 3.2, { g: 2, a: .6, v: new V3(.5, 3.2, .2) }); }); // 내려앉은 보급품의 붉은 연기
   for (let i = M.smokes.length - 1; i >= 0; i--) { const q = M.smokes[i], age = M.t - q.t0; if (age > 20) { scene.remove(q.m); M.smokes.splice(i, 1); continue; } q.m.scale.setScalar(Math.max(.01, Math.min(1, age / 2) * (age > 17 ? (20 - age) / 3 : 1))); }
@@ -1292,14 +1301,13 @@ function frame() {
   if (S.noLock && !locked && play && S.mx != null) { const o = M.spect ? spec : me, ex = S.mx < .07 ? S.mx / .07 - 1 : S.mx > .93 ? (S.mx - .93) / .07 : 0, ey = S.my < .07 ? S.my / .07 - 1 : S.my > .93 ? (S.my - .93) / .07 : 0; o.yaw -= ex * 2.4 * dt; o.pitch = clamp(o.pitch - ey * 1.6 * dt, -1.5, 1.5); }
   updateCamera(dt);
   if (frame.n % 12 === 5) { beam('me', M.mark, 0xffd23a); if (M.ts > 1 && !M.spect) for (const a of actors.values()) if (teamOf(a) === M.team) beam(a.id, a.mk, 0x6fd6ff); for (const a of actors.values()) if (!a.alive && a.deadT == null) a.deadT = M.t; for (const b of bots) if (b && !b.alive && b.deadT == null) b.deadT = M.t; if (frame.n % 60 === 5 && !$('result').hidden) drawBoard(); }
-  if ((frame.n = (frame.n || 0) + 1) % 12 === 0) { const c = camera.position; for (const it of items.values()) { const d2 = it.pos.distanceToSquared(c); it.mesh.visible = d2 < 14400; if (core(ITEMS[it.def]) && it.near !== d2 < 80) { it.near = d2 < 80; it.mesh.geometry = coreItem(ITEMS[it.def], it.near); } if (d2 < 64) { if (!it.label) it.mesh.add(it.label = itemLabel(it.def)); it.label.visible = true; } else if (it.label) it.label.visible = false; } }
+  if ((frame.n = (frame.n || 0) + 1) % 12 === 0) { const c = camera.position, far2 = Q.hi ? 10000 : 3025; for (const it of items.values()) { const d2 = it.pos.distanceToSquared(c); it.mesh.visible = d2 < far2; if (core(ITEMS[it.def]) && it.near !== d2 < 80) { it.near = d2 < 80; it.mesh.geometry = coreItem(ITEMS[it.def], it.near); } if (d2 < 64) { if (!it.label) it.mesh.add(it.label = itemLabel(it.def)); it.label.visible = true; } else if (it.label) it.label.visible = false; } }
   const ac = aliveCount(); if (ac > M.total) M.total = ac;
   if (me && !M.won && M.t > 75 && M.total > 1 && (M.host || M.nb === 0 || M.botsSynced)) { const tl = new Set(); for (const a of M.targets) if (a.alive) tl.add(teamOf(a)); if (tl.size === 1 && tl.has(M.team)) { M.won = true; if (me.alive) { if (me.state === 'down') { me.state = 'ground'; me.hp = 10; } endScreen(true, 1, ''); beep(660, .3, .1); setTimeout(() => beep(990, .5, .1), 250); } else center('우리 팀이 우승했습니다!', 10); } }
-  drawHud(dt, ac); if (frame.n % 3 === 0) drawMini(); if (mapOpen && frame.n % 6 === 0) drawBig(); if (M.spect && frame.n % 20 === 0) drawAdmin(ac);
+  drawHud(dt, ac); if (frame.n % 5 === 0) drawMini(); if (mapOpen && frame.n % 6 === 0) drawBig(); if (M.spect && frame.n % 20 === 0) drawAdmin(ac);
   // 그림자는 카메라 주변만 그린다. 느린 기기에서는 자동으로 끈다.
   sky.position.copy(camera.position); M.cloud.position.y = 760 - camera.position.y; M.hills.position.y = -camera.position.y; M.cloudU.t.value = M.t; if (M.rain) M.rain.position.set(camera.position.x, camera.position.y - 15 - (M.t * 26) % 30, camera.position.z); sun.target.position.copy(camera.position); sun.position.copy(camera.position).addScaledVector(SUN_DIR, 300);
-  slowT = dt > .04 ? slowT + dt : Math.max(0, slowT - dt);
-  if (slowT > 4) { if (Q.hi && !Q.manual) setQ(false); else if (!Q.hi && Q.pr > .7) { Q.pr = Q.pr > .85 ? .85 : .7; slowT = 0; applyQ(); } } // 느리면 해상도를 두 번에 나눠 낮추고, 마지막에는 풀을 끄고 자세한 나무도 줄인다
+  adapt(raw); if (Q.hi && frame.n % 2 === 0) renderer.shadowMap.needsUpdate = true; // 그림자는 두 프레임에 한 번
   VIS.cam.value.copy(camera.position); updateGrass(); W.near(camera.position); W.waterU.t.value = M.t;
   pushPresence(); renderer.render(scene, camera);
 }
@@ -1470,7 +1478,7 @@ function initInput() {
 }
 function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 function init() {
-  renderer = new THREE.WebGLRenderer({ canvas: $('c'), alpha:true, antialias: true, powerPreference: 'high-performance' }); renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .95;
+  renderer = new THREE.WebGLRenderer({ canvas: $('c'), alpha:true, antialias: Q.hi, powerPreference: 'high-performance' }); renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .95;
   camera = new THREE.PerspectiveCamera(BASE_FOV, 1, .25, 4500); resize(); initInput(); initLobby(); initChars(); renderLobby(); initNet(); requestAnimationFrame(frame);
 }
 window.addEventListener('error', e => { const el = $('err'); if (el) { el.hidden = false; el.textContent = '오류: ' + e.message; } });

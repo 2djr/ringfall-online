@@ -183,7 +183,7 @@ function plantGeos() {
     [[2.0, 2.55, 4.6], [3.9, 2.0, 6.5], [5.8, 1.45, 8.1], [7.5, .85, 9.6]].forEach(([y, R, t], l) => { const seg = 7, b = o.P.length / 3; for (let i = 0; i <= seg; i++) { const a = i / seg * 6.283 + l * .7, q = R * (.86 + (i % 2) * .22), c = Math.cos(a), s = Math.sin(a); vtx(o, [c * q, y - (i % 2) * .3, s * q], [c, .7, s], mul(PINE, .5 + l * .09), 0, 0); vtx(o, [0, t, 0], [c, .9, s], mul(PINE, 1 + l * .1), 0, 0); if (i) { const e = b + i * 2; o.I.push(e - 2, e - 1, e); } } });
     out.pineFar = done(o);
   }
-  { const o = mk(); trunk(o, 4, .34, .2, 4); blob(o, [0, 5.5, 0], [2.5, 2.1, 2.5], 5, mul(BROAD, .8), 1); blob(o, [1.2, 6.8, .5], [1.6, 1.35, 1.6], 9, mul(BROAD, .9)); blob(o, [-1.3, 6.1, -.8], [1.5, 1.35, 1.5], 13, mul(BROAD, .8)); blob(o, [.3, 4.9, 1.6], [1.4, 1.1, 1.4], 17, mul(BROAD, .7)); out.broadFar = done(o); }
+  { const o = mk(); trunk(o, 4, .34, .2, 4); blob(o, [0, 5.5, 0], [2.5, 2.1, 2.5], 5, mul(BROAD, .8)); blob(o, [1.2, 6.8, .5], [1.6, 1.35, 1.6], 9, mul(BROAD, .9)); blob(o, [-1.3, 6.1, -.8], [1.5, 1.35, 1.5], 13, mul(BROAD, .8)); out.broadFar = done(o); }
   { const o = mk(); blob(o, [0, .05, 0], [1.05, .95, 1.05], 7, mul(BUSH, .9)); out.bushFar = done(o); }
   { // 풀 한 포기: 삼각형 잎(투명 판이 아니라서 겹쳐 그려도 싸다)
     const P = [], N = [], C = []; for (let i = 0; i < 15; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * .62, x = Math.cos(a) * d, z = Math.sin(a) * d, h = .13 + r() * .27, w = .012 + r() * .013, b = r() * 6.283, lx = (r() - .5) * .3, lz = (r() - .5) * .3, k = .85 + r() * .4; P.push(x - Math.cos(b) * w, -.04, z - Math.sin(b) * w, x + Math.cos(b) * w, -.04, z + Math.sin(b) * w, x + lx, h, z + lz); N.push(0, 1, 0, 0, 1, 0, 0, 1, 0); C.push(.7, .7, .7, .7, .7, .7, 1.4 * k, 1.36 * k, 1.05 * k); }

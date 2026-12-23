@@ -605,14 +605,15 @@ function buildWorld(seed, scene, env) {
   for (let i = 0; i < 9000 && bushes.length < 3800; i++) { const x = (rnd() - .5) * 3000, z = (rnd() - .5) * 3000, h = hAt(W, x, z); if (h < 2 || h > 115 || !clear(x, z, 3)) continue; bushes.push([x, h, z, 1 + rnd() * 1.1, rnd()]); }
   const dm = new THREE.Object3D(), cc = new THREE.Color();
   // 맵을 8×8 구역으로 나눠, 화면 밖 구역은 그리지 않는다(저사양 기기용).
-  const chunked = (list, geo, mat, place, color, shadow) => {
+  const chunked = (list, geo, mat, place, color, shadow, dist, S = 400) => { // dist: 이 거리(m)보다 먼 묶음은 그리지 않는다
     const groups = new Map(), out = [];
-    for (const it of list) { const k = Math.floor((it[0] + HALF) / 400) * 8 + Math.floor((it[2] + HALF) / 400); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
+    for (const it of list) { const k = Math.floor((it[0] + HALF) / S) * 16 + Math.floor((it[2] + HALF) / S); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
     for (const [k, arr] of groups) {
-      const cx = Math.floor(k / 8) * 400 - HALF + 200, cz = (k % 8) * 400 - HALF + 200, g = geo.clone(); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 60, 0), 345);
+      let y0 = 1e9, y1 = -1e9; for (const it of arr) { y0 = Math.min(y0, it[1]); y1 = Math.max(y1, it[1]); }
+      const cx = (Math.floor(k / 16) + .5) * S - HALF, cz = (k % 16 + .5) * S - HALF, g = geo.clone(); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, (y0 + y1) / 2 + 4, 0), Math.hypot(S * .71, (y1 - y0) / 2) + 14);
       const m = new THREE.InstancedMesh(g, mat, arr.length); m.position.set(cx, 0, cz); m.updateMatrix(); m.matrixAutoUpdate = false;
       arr.forEach((it, i) => { place(it); dm.position.x -= cx; dm.position.z -= cz; dm.updateMatrix(); m.setMatrixAt(i, dm.matrix); if (color) m.setColorAt(i, color(it)); });
-      m.castShadow = !!shadow; scene.add(m); out.push(culled(m));
+      m.castShadow = !!shadow; scene.add(m); out.push(culled(m)); W.cull[W.cull.length - 1][5] = dist;
     }
     return out;
   };
@@ -622,7 +623,7 @@ function buildWorld(seed, scene, env) {
   const tint = (t, a) => { const k = .82 + a * .4; return cc.setRGB(k * (1 + (t > .9 ? .55 : 0)), k, k * (.8 + a * .3)); };
   const pTree = t => { dm.position.set(t[0], t[1], t[2]); dm.scale.setScalar(t[3]); dm.rotation.set(0, t[4] * 20, 0); }, cTree = t => tint(0, t[4] * 7 % 1), cBroad = t => tint(t[4] * 13 % 1, t[4] * 7 % 1), pBush = s => { dm.position.set(s[0], s[1] + s[3] * .5, s[2]); dm.scale.set(s[3] * 1.2, s[3], s[3] * 1.2); dm.rotation.set(0, s[4] * 20, 0); }, cBush = s => tint(0, s[4]);
   const pines = trees.filter(t => t[4] >= .32), broad = trees.filter(t => t[4] < .32);
-  chunked(pines, G.pineFar, far, pTree, cTree, true); chunked(broad, G.broadFar, far, pTree, cBroad, true); chunked(bushes, G.bushFar, farB, pBush, cBush);
+  chunked(pines, G.pineFar, far, pTree, cTree, true); chunked(broad, G.broadFar, far, pTree, cBroad, true); chunked(bushes, G.bushFar, farB, pBush, cBush, false, 280, 267);
   { const near = leafMat(true, T.leafs, 1), nearB = leafMat(true, T.leafs, .7);
     for (const [list, geo, mat, place, color, max, k] of [[pines, G.pine, near, pTree, cTree, 460, 1], [broad, G.broad, near, pTree, cBroad, 260, 1], [bushes, G.bush, nearB, pBush, cBush, 300, .7]]) { const m = new THREE.InstancedMesh(geo, mat, max); m.setColorAt(0, cc.set(0xffffff)); m.count = 0; m.frustumCulled = false; scene.add(m); leafs.push({ m, list, place, color, max, k }); }
     let at = null; W.near = p => { const R = VIS.rLeaf.value; if (at && at[2] === R && Math.hypot(at[0] - p.x, at[1] - p.z) < 6) return; at = [p.x, p.z, R];
@@ -633,7 +634,7 @@ function buildWorld(seed, scene, env) {
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), h = hash2(Math.round(x * 40), Math.round(y * 40) + Math.round(z * 40) * 31, 3), k = .84 + h * .34 - Math.max(0, y - .55) * .35; p.setXYZ(i, x * k, y * k, z * k); } g.computeVertexNormals();
     for (let i = 0; i < p.count; i++) { const y = p.getY(i), m = clamp((g.attributes.normal.getY(i) - .62) * 3, 0, 1) * .6, v = .24 * lerp(.5, 1.12, (y + 1) / 2); c.push(lerp(v, .17, m), lerp(v * .97, .2, m), lerp(v * .9, .08, m)); } g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); W.rockGeo = g; }
   const rockMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: T.splat }); rockMat.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.rgb *= .35 + texture2D(map, vUv * 3.).b * 1.4;'); };
-  chunked(rocks, W.rockGeo, rockMat, r => { dm.position.set(r[0], r[1] + r[3] * .25, r[2]); dm.scale.set(r[3], r[3] * .7, r[3]); dm.rotation.set(0, r[4], 0); }, null, true);
+  chunked(rocks, W.rockGeo, rockMat, r => { dm.position.set(r[0], r[1] + r[3] * .25, r[2]); dm.scale.set(r[3], r[3] * .7, r[3]); dm.rotation.set(0, r[4], 0); }, null, true, 380, 267);
   for (const r of rocks) { const e = r[3] * .7; addCol(W, r[0] - e, r[1] - 1, r[2] - e, r[0] + e, r[1] + r[3] * .75, r[2] + e); }
   // 덤불은 몸을 숨길 수 있지만 총알과 사람은 지나간다.
 
