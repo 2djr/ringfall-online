@@ -7,6 +7,7 @@
 - 화면과 그림: GitHub Pages (https://2djr.github.io/ringfall-online/). main에 합치면 `.github/workflows/pages.yml`이 `build-site.js`로 만들고 `test.js`로 시험한 뒤 올립니다.
 - 게임 서버: Neon Functions의 `ringfall` 함수. 여기에는 `neon-loader.mjs`만 올라가 있고, 켜질 때 Pages의 `neon-server.js`(`server.js`와 `neon.js`를 묶은 것)를 내려받아 돕니다. 아무도 없으면 꺼지므로, 서버를 고치면 다음에 켜질 때부터 새것으로 돕니다.
 - 관리자 비밀번호: Neon 함수의 `ADMIN_PASSWORD` 환경 변수.
+- 여는 때: `OPEN` 환경 변수에 `시작/끝`을 적으면 그 사이에만 온라인 게임에 들어올 수 있습니다(예: `2026-12-28T00:00+09:00/2026-12-29T00:00+09:00`). 비우면 늘 열려 있습니다. 혼자 연습은 언제나 됩니다.
 - 옛 Render 주소는 새 주소로 보내기만 합니다. Render에 다시 올리려면 `server.js` 위쪽의 `process.env.RENDER` 줄을 지웁니다.
 
 Neon 무료 한도는 프로젝트마다 한 달 전송 5GB이고, 동시 접속은 계정의 모든 게임을 합쳐 약 100명입니다.

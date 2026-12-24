@@ -35,6 +35,8 @@ const MAX_ROOMS = 60, MAX_ROOM_PEERS = 16, rooms = new Map();
 const newRoom = () => ({ peers: new Map(), dirty: new Set(), banned: new Set(), owner: null }); // peers: id -> { ws, pr, sent, admin, tries }. sent는 모두에게 마지막으로 알린 상태
 rooms.set('', newRoom());
 const sendAll = (R, msg, except) => { const s = JSON.stringify(msg); for (const p of R.peers.values()) if (p !== except && p.ws.readyState === 1) send(p.ws, s); };
+// 여는 때: OPEN="시작/끝"(예: 2026-12-28T00:00+09:00/2026-12-29T00:00+09:00). 비어 있으면 늘 열려 있다
+const shut = () => { const [a, b] = (process.env.OPEN || '').split('/').map(Date.parse), t = Date.now(); return t < a || t >= b; };
 const samePw = pw => { const a = crypto.createHash('sha256').update(String(pw)).digest(), b = crypto.createHash('sha256').update(ADMIN_PASSWORD).digest(); return !!ADMIN_PASSWORD && crypto.timingSafeEqual(a, b); };
 
 wss.on('connection', (ws, req) => {
@@ -46,6 +48,7 @@ wss.on('connection', (ws, req) => {
     if (!me) {
       // 첫 메시지는 자기 id와 방 코드. 다시 접속한 사람은 같은 id로 돌아온다.
       if (m.t !== 'hi' || typeof m.id !== 'string' || !/^[a-z0-9]{8,16}$/.test(m.id)) { ws.close(); return; }
+      if (shut()) { ws.send(JSON.stringify({ t: 'shut' })); ws.close(); return; }
       code = typeof m.room === 'string' && /^[A-Z0-9]{4,6}$/.test(m.room) ? m.room : '';
       R = rooms.get(code);
       if (!R) { if (rooms.size >= MAX_ROOMS) { ws.send(JSON.stringify({ t: 'full' })); ws.close(); return; } R = newRoom(); R.owner = m.id; rooms.set(code, R); }

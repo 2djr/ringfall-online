@@ -24,6 +24,8 @@ const join = async (port, id, room = '') => {
   b.say({ t: 'admin', pw: 'no' }); assert.equal((await b.see(m => m.t === 'admin')).ok, false);
   a.say({ t: 'admin', pw: 'test' }); assert.equal((await a.see(m => m.t === 'admin')).ok, true);
   a.say({ t: 'emit', topic: 'state', data: 7 }); assert.equal((await b.see(m => m.t === 'emit')).data, 7);
+  process.env.OPEN = '2020-01-01T00:00+09:00/2020-01-02T00:00+09:00'; const c = new WebSocket('ws://127.0.0.1:' + port + '/?z'); c.on('open', () => c.send(JSON.stringify({ t: 'hi', id: 'cccccccc', room: '' })));
+  assert.equal(await new Promise(ok => c.on('message', d => ok(String(d)))), '{"t":"shut"}'); process.env.OPEN = ''; // 여는 때가 아니면 닫혔다고 알린다
   a.ws.close(); await b.see(m => m.t === 'left' && m.peer === 'aaaaaaaa');
   console.log('통과'); process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
