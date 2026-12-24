@@ -1,8 +1,8 @@
-// 코어록(2djr/corelock)의 캐릭터 20명과 총을 링폴 뼈대에 맞춰 public/models.bin.br로 굽고, 대기실에 쓸 얼굴 그림 public/chars.webp를 찍는다. 게임을 돌릴 때는 필요 없다.
+// 코어록(2djr/corelock)의 캐릭터 20명과 총을 링폴 뼈대에 맞춰 public/models.bin.gz로 굽고, 대기실에 쓸 얼굴 그림 public/chars.webp를 찍는다. 게임을 돌릴 때는 필요 없다.
 // 쓰는 법: npm i --no-save three@0.187.0 playwright 한 뒤  node tools/bake-models.js <corelock 폴더>
 // 파일 형식: "RFM1", 머리말 길이(uint32), 머리말 JSON, 자료. 정점은 위치 int16*3, 법선 int8*3, 색 uint8*3(제곱근으로 저장), 뼈 uint8, 빛남 uint8.
 const fs = require('fs'), path = require('path'), { chromium } = require('playwright');
-const src = path.resolve(process.argv[2] || '../corelock'), out = path.join(__dirname, '../public/models.bin.br');
+const src = path.resolve(process.argv[2] || '../corelock'), out = path.join(__dirname, '../public/models.bin.gz');
 // 링폴 총 -> [코어록 총, 몸통 색, 띠 색]. 색이 없으면 코어록 색 그대로.
 const GUNS = {
   p9: ['pistol'], rex: ['magnum'], vex: ['smg'], wasp: ['smg', '#c9a13a', '#ff5f3a'], kara: ['carbine'], volk: ['rifle'], hammer: ['shotgun'],
@@ -66,7 +66,7 @@ const inPage = GUNS => {
   await pg.goto('http://corelock.test/'); await pg.waitForFunction(() => window.__X, null, { timeout: 60000 });
   const { meta, data } = await pg.evaluate(inPage, GUNS);
   let head = Buffer.from(JSON.stringify(meta)); head = Buffer.concat([head, Buffer.alloc((4 - head.length % 4) % 4, 32)]);
-  const len = Buffer.alloc(4); len.writeUInt32LE(head.length); const z = require('zlib'), K = z.constants; fs.writeFileSync(out, z.brotliCompressSync(Buffer.concat([Buffer.from('RFM1'), len, head, Buffer.from(data, 'base64')]), { params: { [K.BROTLI_PARAM_QUALITY]: 11, [K.BROTLI_PARAM_LGWIN]: 24 } }));
+  const len = Buffer.alloc(4); len.writeUInt32LE(head.length); fs.writeFileSync(out, require('zlib').gzipSync(Buffer.concat([Buffer.from('RFM1'), len, head, Buffer.from(data, 'base64')]), { level: 9 }));
   // 얼굴 그림: 게임 화면을 띄워 실제 모델을 96칸씩 가로 10, 세로 2로 찍는다
   const pub = path.join(__dirname, '../public'), pg2 = await b.newPage(); pg2.on('pageerror', e => console.log('page:', e.message));
   await pg2.route('**/*', r => { const p = new URL(r.request().url()).pathname, f = path.join(pub, p === '/' ? 'index.html' : p); return fs.existsSync(f) ? r.fulfill({ path: f }) : r.fulfill({ status: 404, body: '' }); });

@@ -12,11 +12,13 @@
   const send = m => { if (open) ws.send(JSON.stringify(m)); };
   const getPw = () => { try { return sessionStorage.getItem('rf_pw'); } catch (e) { return null; } };
   const auth = pw => new Promise(res => { adminWait = res; send({ t: 'admin', pw }); setTimeout(() => res(false), 5000); });
+  // 게임 서버: 화면은 GitHub Pages, 서버는 Neon에 있다(neon.js). 다른 곳에서는 화면을 준 서버가 게임 서버다
+  const SRV = location.hostname === '2djr.github.io' ? 'https://br-dawn-cake-bigye5lq-ringfall.compute.c-5.ap-southeast-1.aws.neon.tech' : location.origin;
   function connect() {
-    ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+    const zip = self.DecompressionStream, s = ws = new WebSocket(SRV.replace(/^http/, 'ws') + (zip ? '/?z' : '/'));
     ws.onopen = () => { open = true; ws.send(JSON.stringify({ t: 'hi', id, room: roomCode })); };
-    ws.onmessage = async e => {
-      const m = JSON.parse(e.data);
+    const got = async t => {
+      const m = JSON.parse(t);
       if (m.t === 'hello') {
         const left = [...peers.values()].filter(p => p.peer !== id && !m.peers.some(q => q[0] === p.peer)); for (const p of left) peers.delete(p.peer);
         const j = []; for (const [pid, pr] of m.peers) { if (!peers.has(pid)) j.push(mk(pid, pr)); peers.set(pid, mk(pid, pr)); }
@@ -28,8 +30,15 @@
       else if (m.t === 'left') { const p = peers.get(m.peer); if (p) { peers.delete(m.peer); fire([], [], [p]); } }
       else if (m.t === 'emit') { for (const f of tops[m.topic] || []) f({ peer: m.peer, sameTab: false, topic: m.topic, data: m.data }); }
       else if (m.t === 'admin') { if (adminWait) adminWait(!!m.ok); adminWait = null; }
+      else if (m.t === 'shut') { ws.onclose = null; open = false; alert('지금은 온라인 게임이 열려 있지 않습니다. 혼자 연습은 할 수 있습니다.'); }
       else if (m.t === 'full') alert('서버 정원이 가득 찼습니다.');
     };
+    ws.onmessage = e => got(e.data);
+    if (zip) { // 서버가 압축해 보낸 것을 푼다. 메시지 하나가 한 줄. 정원 초과와 닫힘 안내만 압축 없이 온다
+      const d = new DecompressionStream('deflate'), w = d.writable.getWriter(), r = d.readable.getReader(), td = new TextDecoder(); let buf = ''; s.binaryType = 'arraybuffer';
+      s.onmessage = e => { if (typeof e.data === 'string') got(e.data); else w.write(e.data).catch(() => s.close()); };
+      (async () => { for (;;) { const { value, done } = await r.read(); if (done || s !== ws) return; buf += td.decode(value, { stream: true }); const rows = buf.split('\n'); buf = rows.pop(); rows.forEach(got); } })().catch(() => s.close());
+    }
     ws.onclose = () => { open = false; setTimeout(connect, 2000); }; // 끊기면 같은 id로 다시 접속
   }
   connect();

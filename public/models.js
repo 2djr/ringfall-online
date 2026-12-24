@@ -1,5 +1,5 @@
 'use strict';
-// 코어록에서 가져온 캐릭터와 총 모델(models.bin)을 읽는다. 만드는 법은 tools/bake-models.js에 있다.
+// 코어록에서 가져온 캐릭터와 총 모델(models.bin.gz)을 읽는다. 만드는 법은 tools/bake-models.js에 있다.
 // 파일이 없거나 읽지 못하면 ready가 false로 남고, 게임은 예전 모델을 그대로 쓴다.
 const RF_MODELS = (() => {
   const R = { ready: false, busy: true, chars: [], guns: {}, wait: null }, geos = {}, BALL = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 1.9), LIN = Uint16Array.from({ length: 256 }, (_, i) => Math.round((i / 255) ** 2 * 65535));
@@ -7,8 +7,8 @@ const RF_MODELS = (() => {
   R.wait = (async () => {
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 25000);
     try {
-      const r = await fetch('models.bin', { signal: stop.signal }); if (!r.ok) throw new Error('models.bin ' + r.status);
-      buf = await r.arrayBuffer(); if (new TextDecoder().decode(new Uint8Array(buf, 0, 4)) !== 'RFM1') throw new Error('models.bin 형식이 다르다');
+      const r = await fetch('models.bin.gz', { signal: stop.signal }); if (!r.ok) throw new Error('models.bin.gz ' + r.status);
+      buf = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); if (new TextDecoder().decode(new Uint8Array(buf, 0, 4)) !== 'RFM1') throw new Error('models.bin 형식이 다르다');
       const n = new DataView(buf).getUint32(4, true); meta = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, n))); base = 8 + n; R.chars = meta.chars; R.guns = meta.guns; R.ready = true;
     } catch (e) { console.warn('코어록 모델을 읽지 못해 기본 모델을 씁니다:', e.message); }
     clearTimeout(timer); R.busy = false;

@@ -2,14 +2,15 @@
 
 브라우저에서 하는 3D 생존전 게임과, 접속자끼리 상태를 중계하는 Node 서버입니다.
 
-## Render에 올리기
+## 게임이 있는 곳
 
-1. 이 폴더를 GitHub 저장소에 올립니다.
-2. Render 대시보드에서 **New > Blueprint**를 누르고 저장소를 고릅니다. `render.yaml`이 설정을 자동으로 채웁니다.
-3. `ADMIN_PASSWORD` 값을 묻는 칸에 관리자 비밀번호를 정해 넣습니다.
-4. 배포가 끝나면 나오는 `https://...onrender.com` 주소를 학생에게 알려 줍니다.
+- 화면과 그림: GitHub Pages (https://2djr.github.io/ringfall-online/). main에 합치면 `.github/workflows/pages.yml`이 `build-site.js`로 만들고 `test.js`로 시험한 뒤 올립니다.
+- 게임 서버: Neon Functions의 `ringfall` 함수. 여기에는 `neon-loader.mjs`만 올라가 있고, 켜질 때 Pages의 `neon-server.js`(`server.js`와 `neon.js`를 묶은 것)를 내려받아 돕니다. 아무도 없으면 꺼지므로, 서버를 고치면 다음에 켜질 때부터 새것으로 돕니다.
+- 관리자 비밀번호: Neon 함수의 `ADMIN_PASSWORD` 환경 변수.
+- 여는 때: `OPEN` 환경 변수에 `시작/끝`을 적으면 그 사이에만 온라인 게임에 들어올 수 있습니다(예: `2026-12-28T00:00+09:00/2026-12-29T00:00+09:00`). 비우면 늘 열려 있습니다. 혼자 연습은 언제나 됩니다.
+- 옛 Render 주소는 새 주소로 보내기만 합니다. Render에 다시 올리려면 `server.js` 위쪽의 `process.env.RENDER` 줄을 지웁니다.
 
-Blueprint 대신 **New > Web Service**로 만들 때는 Build Command `npm install`, Start Command `npm start`, 환경 변수 `ADMIN_PASSWORD`를 직접 넣습니다.
+Neon 무료 한도는 프로젝트마다 한 달 전송 5GB이고, 동시 접속은 계정의 모든 게임을 합쳐 약 100명입니다.
 
 ## 쓰는 법
 
@@ -29,7 +30,7 @@ ADMIN_PASSWORD=원하는비밀번호 npm start
 ## 알아 둘 점
 
 - 방은 서버 하나에 하나입니다. 정원은 80명입니다.
-- 무료 플랜은 한동안 접속이 없으면 서버가 잠들어서, 첫 접속에 1분 가까이 걸릴 수 있습니다. 수업 전에 미리 한 번 열어 두세요.
+- 한동안 접속이 없으면 서버가 꺼졌다가, 다음 사람이 들어올 때 다시 켜집니다.
 - 명중 판정은 쏜 사람의 브라우저가 합니다. 수업용으로는 충분하지만 부정행위 방지는 없습니다.
 
 ## 친구와 팀 연습 방
@@ -38,7 +39,7 @@ ADMIN_PASSWORD=원하는비밀번호 npm start
 
 ## 캐릭터와 총 모델
 
-캐릭터 20명과 총, 조준할 때 보이는 손은 코어록(`2djr/corelock`)의 모델을 가져와 변환한 것입니다. 대기실의 "내 캐릭터"에서 고르며, 능력 차이는 없습니다. 모델 파일(`public/models.bin.br`, 약 1.4 MB)을 읽지 못하면 예전 모델로 자동 전환됩니다.
+캐릭터 20명과 총, 조준할 때 보이는 손은 코어록(`2djr/corelock`)의 모델을 가져와 변환한 것입니다. 대기실의 "내 캐릭터"에서 고르며, 능력 차이는 없습니다. 모델 파일(`public/models.bin.gz`, 약 3.1 MB)을 읽지 못하면 예전 모델로 자동 전환됩니다.
 
 코어록 모델을 고친 뒤 다시 가져오려면 다음을 실행합니다.
 
