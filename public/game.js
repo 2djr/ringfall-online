@@ -504,7 +504,7 @@ function clearMatch() {
 function startMatch(o) {
   if (fpGun) fpGun.userData.gw = -1;
   clearMatch();
-  M = { ts: o.ts || 1, tm: o.tm || [], teams: {}, team: null, smokes: [], areas: [], flashT: 0, mySmokes: [], id: o.id, seed: o.seed, nb: o.nb, df: o.df || 1, solo: !!o.solo, t0: now() - o.t, t: o.t, over: false, host: !!o.solo || S.admin, spect: S.admin && !o.solo && !S.hostPlay, hitSeq: 0, myHits: [], hostHits: [], lastSeq: {}, picked: [], gone: new Set(), kills: 0, total: 0, lseq: 0, botsSynced: false, drops: [], zone: null, mark: null, myDoors: [], drBy: {}, beams: {}, fallers: [], bodies: [], scorch: [], shake: 0, fl: [0, 0], shots: [], st: { dmg: 0, hit: 0, hs: 0, shot: 0 } };
+  M = { ts: o.ts || 1, tm: o.tm || [], teams: {}, team: null, smokes: [], areas: [], flashT: 0, mySmokes: [], id: o.id, seed: o.seed, nb: o.nb, df: o.df || 1, solo: !!o.solo, t0: now() - o.t, t: o.t, over: false, host: !!o.solo || S.admin, spect: !o.solo && (!!S.watch || S.admin && !S.hostPlay), hitSeq: 0, myHits: [], hostHits: [], lastSeq: {}, picked: [], gone: new Set(), kills: 0, total: 0, lseq: 0, botsSynced: false, drops: [], zone: null, mark: null, myDoors: [], drBy: {}, beams: {}, fallers: [], bodies: [], scorch: [], shake: 0, fl: [0, 0], shots: [], st: { dmg: 0, hit: 0, hs: 0, shot: 0 } };
   for (const e of M.tm) if (Array.isArray(e)) M.teams[e[0]] = e[1];
   const wx = M.wx = pickWx(o.seed); SUN_DIR.set(wx.dir[0], wx.dir[1], wx.dir[2]).normalize();
   scene = new THREE.Scene(); scene.background = new THREE.Color(wx.lo); scene.fog = new THREE.Fog(wx.fog, 320, 2000);
@@ -532,8 +532,8 @@ function startMatch(o) {
   spawnProps(o.seed);
   if (M.host) spawnBots(o.nb);
   if (S.room && !M.solo) for (const p of S.peers) syncPeer(p);
-  show('lobby', false); show('result', false); show('hud', !M.spect); show('admin', M.spect); show('spechud', false); show('mini', true); show('topbar', true);
-  center((M.spect ? '관전 모드: 왼쪽 목록에서 학생을 선택하세요' : '수송기 탑승 완료') + ' · 날씨: ' + wx.n, 4); pushPresence(true);
+  show('lobby', false); show('result', false); show('hud', !M.spect); show('admin', M.spect); show('adTab', !S.watch); show('btnReset', !S.watch); setText('adTitle', S.watch ? '관전' : '관리자 관전'); setText('btnEnd', S.watch ? '관전 그만하기 (대기실로)' : '게임 종료 (대기실로)'); show('spechud', false); show('mini', true); show('topbar', true);
+  center((M.spect ? '관전 모드: 왼쪽 목록에서 참가자를 선택하세요' : '수송기 탑승 완료') + ' · 날씨: ' + wx.n, 4); pushPresence(true);
 }
 function backToLobby() { if (document.pointerLockElement) document.exitPointerLock(); clearMatch(); M = null; invOpen = mapOpen = false; document.body.classList.remove('play', 'ing'); S.play = S.ing = false; for (const id of ['hud', 'admin', 'result', 'inv', 'bigmap', 'spechud', 'mini', 'topbar', 'scope', 'zonefx', 'clickhint']) show(id, false); show('lobby', true); renderLobby(); pushPresence(true); }
 
@@ -648,12 +648,12 @@ function gotKill() { M.kills++; center('처치! (' + M.kills + '킬)', 2); beep(
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
 const STC = { plane: 1, fall: 2, chute: 3, ground: 4, veh: 5, dead: 6, down: 7 }, STN = [, 'plane', 'fall', 'chute', 'ground', 'veh', 'dead', 'down'];
 function pushPresence(force) {
-  if (!S.room) return; const t = now(); if (!force && t - (pushPresence.t || 0) < .1) return; pushPresence.t = t;
+  if (!S.room || !force && S.watch && M && !M.solo) return; /* 관전자는 보낼 것이 없다 */ const t = now(); if (!force && t - (pushPresence.t || 0) < .1) return; pushPresence.t = t;
   let p; const clr = { p: null, a: null, s: null, c: null, w: null, hp: null, k: null, f: null, ft: null, h: null, pk: null, v: null, d: null, z: null, g: null, bots: null, bh: null, pm: null, pg: null, kd: null, rv: null, sm: null, vd: null, dr: null, mk: null };
   const pm = S.admin ? S.peers.filter(q => S.ping[q.peer] != null).slice(0, 60).map(q => [q.peer, S.ping[q.peer]]) : null;
-  if (M && !M.solo && M.spect) p = Object.assign(clr, { n: '관리자', r: 'a', m: M.id, bots: bots.map(b => [r1(b.pos.x), r1(b.pos.y), r1(b.pos.z), r1(b.yaw), b.alive ? STC[b.state] + (b.crouch ? 8 : 0) : 0, b.wIdx, b.fseq % 1000, b.kills | 0]), bh: M.hostHits, dr: M.myDoors, follow: spec.target && actors.has(spec.target) ? { of: spec.target } : { none: 1 }, pm });
+  if (M && !M.solo && M.spect && M.host) p = Object.assign(clr, { n: '관리자', r: 'a', m: M.id, bots: bots.map(b => [r1(b.pos.x), r1(b.pos.y), r1(b.pos.z), r1(b.yaw), b.alive ? STC[b.state] + (b.crouch ? 8 : 0) : 0, b.wIdx, b.fseq % 1000, b.kills | 0]), bh: M.hostHits, dr: M.myDoors, follow: spec.target && actors.has(spec.target) ? { of: spec.target } : { none: 1 }, pm });
   else if (M && !M.solo && me) p = { n: S.name, r: 'p', ch: S.ch, m: M.id, p: [r1(me.pos.x), r1(me.pos.y), r1(me.pos.z)], a: [r2(me.yaw), r2(me.pitch)], s: STC[me.state], c: me.prone ? 2 : me.crouch ? 1 : 0, w: me.wIdx, hp: Math.ceil(me.hp), k: M.kills, f: me.shotSeq, ft: me.lastShot, h: M.myHits, pk: M.picked, v: me.veh && !me.pass ? [me.veh.id, r1(me.veh.pos.x), r1(me.veh.pos.y), r1(me.veh.pos.z), r2(me.veh.yaw)] : null, d: me.death, z: Math.round(camera.fov), g: me.gear, bots: null, bh: null, pg: S.pg || null, kd: me.state === 'down' ? me.downBy : null, rv: me.rv || null, sm: M.mySmokes, dr: M.myDoors, mk: M.mark, vd: vehicles.filter(v => v.dmgMine > 0).map(v => [v.id, Math.round(v.dmgMine)]) };
-  else p = Object.assign(clr, { n: S.admin && !S.hostPlay ? '관리자' : S.name, r: S.admin && !S.hostPlay ? 'a' : S.joined ? 'p' : '-', m: 0, solo: M && M.solo ? 1 : 0, ch: S.ch, pm, pg: S.admin ? null : S.pg || null });
+  else p = Object.assign(clr, { n: S.admin && !S.hostPlay ? '관리자' : S.name, r: S.admin && !S.hostPlay ? 'a' : S.watch ? 's' : S.joined ? 'p' : '-', m: 0, solo: M && M.solo ? 1 : 0, ch: S.ch, pm, pg: S.admin ? null : S.pg || null });
   if (M && !M.solo && M.host && !M.spect && me) Object.assign(p, { bots: bots.map(b => [r1(b.pos.x), r1(b.pos.y), r1(b.pos.z), r1(b.yaw), b.alive ? STC[b.state] + (b.crouch ? 8 : 0) : 0, b.wIdx, b.fseq % 1000, b.kills | 0]), bh: M.hostHits, pm }); // 연습 방 방장은 직접 뛰면서 봇도 돌린다
   S.room.presence(p).catch(() => { });
 }
@@ -672,7 +672,7 @@ function syncPeer(peer) {
   const st = STN[pr.s] || 'ground'; a.crouch = pr.c === 1; a.prone = pr.c === 2 || st === 'down'; a.rv = Array.isArray(pr.rv) ? pr.rv : null; a.wIdx = ITEMS[pr.w] ? pr.w : -1; { const nh = +pr.hp || 0; if (nh <= a.hp - 5 && st !== 'dead') noteHit(a); a.hp = nh; } a.kills = +pr.k || 0; a.mk = Array.isArray(pr.mk) ? [+pr.mk[0] || 0, +pr.mk[1] || 0] : null; a.fov = clamp(+pr.z || BASE_FOV, 8, 90); if (Array.isArray(pr.g)) a.gear = pr.g;
   if (typeof pr.f === 'number' && pr.f !== a.fseq) { a.fseq = pr.f; if (Array.isArray(pr.ft) && a.alive) { tracer(eyeOf(a), new V3(pr.ft[0], pr.ft[1], pr.ft[2])); shotSound(a.pos, ITEMS[a.wIdx]); flash(a); if (M.host) alertBots(a, 140); } }
   if (st === 'dead' && a.alive) {
-    a.alive = false; const d = pr.d || {}; fall(a, d.by, /수류탄|차량|포격|폭발/.test(String(d.w))); feed(d.bn ? String(d.bn).slice(0, 14) : null, a.name, String(d.w || '').slice(0, 20)); if (me && d.by === me.id) gotKill();
+    a.alive = false; const d = pr.d || {}; if (d.t > 0) a.deadT = +d.t; /* 늦게 들어온 관전자도 순위를 맞게 본다 */ fall(a, d.by, /수류탄|차량|포격|폭발/.test(String(d.w))); feed(d.bn ? String(d.bn).slice(0, 14) : null, a.name, String(d.w || '').slice(0, 20)); if (me && d.by === me.id) gotKill();
     if (Array.isArray(d.loot)) spawnLoot('d' + id, a.tpos, d.loot.filter(e => Array.isArray(e) && ITEMS[e[0]]).slice(0, 16)); if (spec.target === id) center(a.name + ' 탈락', 3);
   }
   if (st === 'down' && a.state !== 'down') { const kd = pr.kd || {}; feed(kd.bn ? String(kd.bn).slice(0, 14) : null, a.name, '기절'); }
@@ -725,10 +725,10 @@ async function initNet() {
     S.lobbyDirty = true;
   }, () => { S.room = null; renderLobby(); });
   room.on('state', msg => {
-    if (msg.sameTab || S.admin) return; const d = msg.data || {}; S.hostPeer = msg.peer; S.hostSeen = now(); S.hostState = d.ph; if (typeof d.pn === 'number' && d.pn !== S.pg) { S.pg = d.pn; pushPresence(true); }
+    if (msg.sameTab || S.admin) return; const d = msg.data || {}; S.hostPeer = msg.peer; S.hostSeen = now(); S.hostState = d.ph; if (!S.watch && typeof d.pn === 'number' && d.pn !== S.pg) { S.pg = d.pn; pushPresence(true); }
     if (d.ph === 'run' && typeof d.seed === 'number' && typeof d.t === 'number') {
       if (M && !M.solo && M.id === d.id) { const drift = (now() - d.t) - M.t0; if (Math.abs(drift) > 1.5) M.t0 += drift; }
-      else if (S.joined && d.t < 45 && !(RM && RM.busy)) startMatch({ id: d.id, seed: d.seed, t: d.t, nb: clamp(d.nb | 0, 0, 30), ts: clamp(d.ts | 0, 1, 4), tm: Array.isArray(d.tm) ? d.tm.slice(0, 80) : [] });
+      else if ((S.watch || S.joined && d.t < 45) && !(RM && RM.busy)) startMatch({ id: d.id, seed: d.seed, t: d.t, nb: clamp(d.nb | 0, 0, 30), ts: clamp(d.ts | 0, 1, 4), tm: Array.isArray(d.tm) ? d.tm.slice(0, 80) : [] });
     } else if (d.ph === 'lobby' && M && !M.solo) backToLobby();
     S.lobbyDirty = true;
   }, () => { });
@@ -745,6 +745,8 @@ setInterval(() => {
 setInterval(() => { if (M && M.host && !M.solo && now() - lastFrame > .4) { const dt = Math.min(now() - lastFrame, 1.2); lastFrame = now(); M.t = now() - M.t0; M.zone = zoneAt(W, M.t); buildTargets(); for (let s = 0; s < dt; s += .1) updateBots(.1); pushPresence(true); } }, 250);
 
 // ---------- 대기실 ----------
+const MAX_WATCH = 10; // 동시 접속 한도를 참가자와 함께 쓰므로 관전자 수를 막아 둔다. shortcut: 화면에서만 막는다, 일부러 넘기는 사람이 생기면 server.js에서 막을 것
+function watchers() { return S.peers.filter(p => p.presence && p.presence.r === 's').length; }
 function renderLobby() {
   S.lobbyDirty = false; if (M) return;
   const players = S.peers.filter(p => p.kind === 'viewer' && p.presence && p.presence.r === 'p');
@@ -752,12 +754,13 @@ function renderLobby() {
   const ul = $('lbList'); ul.textContent = '';
   const tsel = S.admin ? clamp(+$('teamN').value | 0, 1, 4) : 1; let pi = 0;
   for (const p of players) { const li = document.createElement('li'); li.textContent = (tsel > 1 ? '[' + (Math.floor(pi++ / tsel) + 1) + '팀] ' : '') + String(p.presence.n || '학생').slice(0, 12) + (p.sameTab ? ' (나)' : '') + (p.presence.solo ? ' · 연습 중' : '') + (S.admin && S.ping[p.peer] != null ? ' · 핑 ' + S.ping[p.peer] + ' ms' : !S.admin && p.sameTab && S.myPing != null ? ' · 핑 ' + S.myPing + ' ms' : ''); if (S.admin && S.room && !p.sameTab) { const k = document.createElement('button'); k.type = 'button'; k.className = 'btn ghost'; k.style.cssText = 'padding:2px 8px;margin-left:8px;font-size:12px'; k.textContent = '강퇴'; k.onpointerdown = () => { S.room.emit('kick', { id: p.peer }).catch(() => { }); S.note = String(p.presence.n || '학생').slice(0, 12) + ' 님을 내보냈습니다.'; S.noteT = now() + 4; S.lobbyDirty = true; }; li.append(k); } ul.append(li); }
-  setText('lbCount', players.length + '명');
+  const ws = watchers(); setText('lbCount', players.length + '명' + (ws ? ' · 관전 ' + ws + '명' : '')); show('btnWatch', !!S.room && !S.admin); $('btnWatch').textContent = S.watch ? '관전 취소' : '관전하기';
   let st = '';
   if (!S.netReady) st = '서버에 연결하는 중…'; else if (!S.room) st = '멀티플레이에 연결할 수 없습니다. 혼자 연습은 할 수 있습니다.';
   else if (S.hostPlay) st = S.joined ? '친구가 코드로 들어오면 오른쪽 목록에 나타납니다. 방식과 봇 수를 고르고 게임 시작을 누르세요.' : '닉네임을 정하고 입장한 뒤 게임을 시작하세요.';
   else if (S.admin) st = '학생이 입장하면 오른쪽 목록에 나타납니다. 준비되면 게임 시작을 누르세요.';
   else if (now() - S.hostSeen > 5) st = '관리자 접속 대기 중';
+  else if (S.watch) st = S.hostState === 'run' ? '경기 화면을 불러오는 중…' : '관전 대기 중입니다. 경기가 시작되면 관전 화면이 자동으로 열립니다.';
   else if (S.hostState === 'run') st = '게임이 진행 중입니다. 다음 판이 시작되면 자동으로 참가합니다.';
   else st = S.joined ? '관리자가 경기를 시작하면 함께 출발합니다.' : '닉네임을 정하고 입장하세요.';
   if (window.PRACTICE) st = '봇 수와 난이도를 고르고 시작하세요.';
@@ -770,16 +773,17 @@ function initLobby() {
   $('joinForm').addEventListener('submit', e => {
     e.preventDefault(); if (window.PRACTICE) { $('btnSolo').click(); return; } const n = $('nick').value.replace(/[\u0000-\u001f​-‏‪-‮﻿]/g, '').trim().slice(0, 12); if (!n) { $('nick').focus(); return; }
     if (S.kicked) { S.note = '관리자가 내보냈습니다. 이번 판이 끝난 뒤에 다시 입장할 수 있습니다.'; S.noteT = now() + 6; renderLobby(); return; }
-    S.name = n; S.joined = true; try { localStorage.setItem('rf_nick', n); } catch (e2) { } audio(); renderLobby(); pushPresence(true);
+    S.name = n; S.joined = true; S.watch = false; try { localStorage.setItem('rf_nick', n); } catch (e2) { } audio(); renderLobby(); pushPresence(true);
   });
   $('btnSolo').onclick = () => { audio(); if (!S.name) S.name = $('nick').value.trim().slice(0, 12) || '나'; boot(() => startMatch({ id: 1, seed: (Math.random() * 1e9) | 0, t: 0, nb: $('pBots') ? clamp(+$('pBots').value | 0, 1, 39) : 39, df: $('pDiff') ? clamp(+$('pDiff').value, .3, 2) : 1, solo: true })); };
   $('btnStart').onclick = () => { audio(); if (S.hostPlay && !S.joined) { S.note = '먼저 닉네임을 정하고 입장하세요.'; S.noteT = now() + 4; renderLobby(); return; } const nb = clamp(+$('botN').value | 0, 0, 30), ts = clamp(+$('teamN').value | 0, 1, 4); boot(() => { startMatch({ id: (Date.now() % 1e9) | 0, seed: (Math.random() * 1e9) | 0, t: 0, nb, ts, tm: makeTeams(ts) }); S.room.emit('state', stateMsg()).catch(() => { }); }); };
   $('teamN').onchange = renderLobby;
-  $('btnEnd').onclick = () => { if (S.room) { S.room.emit('state', { ph: 'lobby' }).catch(() => { }); S.room.emit('kick', { clear: 1 }).catch(() => { }); } backToLobby(); };
+  $('btnWatch').onclick = () => { audio(); if (!S.watch && watchers() >= MAX_WATCH) { S.note = '관전 자리(' + MAX_WATCH + '명)가 가득 찼습니다.'; S.noteT = now() + 5; renderLobby(); return; } S.watch = !S.watch; S.joined = false; S.note = null; renderLobby(); pushPresence(true); };
+  $('btnEnd').onclick = () => { if (S.watch) { S.watch = false; backToLobby(); return; } if (S.room) { S.room.emit('state', { ph: 'lobby' }).catch(() => { }); S.room.emit('kick', { clear: 1 }).catch(() => { }); } backToLobby(); };
   // 초기화: 새 맵으로 새 판을 바로 시작한다. 학생은 판 번호가 바뀐 것을 보고 따라온다.
   $('btnReset').onclick = () => { if (!M || !M.spect) return; const nb = M.nb, ts = M.ts; center('게임을 초기화하는 중…', 2); setTimeout(() => { startMatch({ id: (Date.now() % 1e9) | 0, seed: (Math.random() * 1e9) | 0, t: 0, nb, ts, tm: makeTeams(ts) }); if (S.room) { S.room.emit('state', stateMsg()).catch(() => { }); S.room.emit('kick', { clear: 1 }).catch(() => { }); } }, 40); };
   // 관리자 모드는 소유자와 편집자만 켤 수 있다. 시작 신호 전송도 플랫폼이 같은 기준으로 막는다.
-  $('btnAdmin').onclick = async () => { if (!S.canAdmin && window.RF_ADMIN_LOGIN) S.canAdmin = await RF_ADMIN_LOGIN(); if (!S.canAdmin) { S.note = window.RF_ADMIN_LOGIN ? '비밀번호가 맞지 않습니다.' : '관리자 모드는 이 페이지의 소유자와 편집자만 쓸 수 있습니다.'; S.noteT = now() + 5; } else { S.admin = !S.admin; S.joined = false; S.note = null; } renderLobby(); pushPresence(true); };
+  $('btnAdmin').onclick = async () => { if (!S.canAdmin && window.RF_ADMIN_LOGIN) S.canAdmin = await RF_ADMIN_LOGIN(); if (!S.canAdmin) { S.note = window.RF_ADMIN_LOGIN ? '비밀번호가 맞지 않습니다.' : '관리자 모드는 이 페이지의 소유자와 편집자만 쓸 수 있습니다.'; S.noteT = now() + 5; } else { S.admin = !S.admin; S.joined = S.watch = false; S.note = null; } renderLobby(); pushPresence(true); };
   $('btnFree').onclick = () => { spec.target = null; show('spechud', false); };
   $('btnAgain').onclick = () => { if (M && M.solo) $('btnSolo').click(); else backToLobby(); };
   $('btnLobby').onclick = () => { if (M && !M.solo && S.hostPlay) { $('btnEnd').onclick(); return; } if (M && !M.solo && !M.over && me && me.alive) return; if (M && !M.solo) { show('result', false); return; } backToLobby(); };
@@ -837,7 +841,7 @@ function dieMe(byId, byName, wname) {
   me.hp = 0; me.alive = false; me.state = 'dead'; me.model.visible = false; leaveVeh();
   const loot = []; for (const w of me.weapons) if (w) loot.push([w.d, 1]); if (me.melee != null) loot.push([me.melee, 1]); if (me.vest) loot.push([me.vest.def, Math.ceil(me.vest.dur)]); if (me.helm) loot.push([me.helm.def, Math.ceil(me.helm.dur)]); if (me.pack) loot.push([IDX['pack' + me.pack], 1]);
   for (const k in me.bag) if (loot.length < 16) loot.push([+k, me.bag[k]]);
-  me.deadT = M.t; me.death = { by: byId, bn: byName, w: wname, loot }; M.watch = byId; feed(byName, me.name, wname);
+  me.deadT = M.t; me.death = { by: byId, bn: byName, w: wname, loot, t: r1(M.t) }; M.watch = byId; feed(byName, me.name, wname);
   const kb = actorById(byId); if (kb && kb.kind === 'bot' && M.host) kb.kills++;
   endScreen(false, aliveCount() + 1, byName ? byName + '의 ' + wname + '에 탈락' : wname + '에 탈락'); pushPresence(true);
 }
@@ -1226,7 +1230,7 @@ function updateCamera(dt) {
   let fov = BASE_FOV;
   if (M.spect) {
     const a = spec.target && (actors.get(spec.target) || bots.find(b => b.id === spec.target));
-    if (a && a.alive) { placeCam(a, a.yaw, a.pitch || 0, a.state === 'plane' ? 40 : a.state === 'veh' ? 8 : a.state === 'ground' ? 3.6 : 7, false); fov = a.fov || BASE_FOV; }
+    if (a && a.alive) { placeCam(a, a.yaw, a.pitch || 0, a.state === 'plane' ? 40 : a.state === 'veh' ? 8 : a.state === 'ground' ? 3.6 : 7, false); fov = a.fov || BASE_FOV; spec.pos.copy(camera.position); spec.yaw = a.yaw; spec.pitch = a.pitch || 0; /* 자유 시점으로 바꾸거나 탈락하면 그 자리에서 이어 본다 */ }
     else {
       const sp = (keys.ShiftLeft ? 220 : 60) * dt, f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), r = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0); fwdOf(spec.yaw, spec.pitch, _f);
       spec.pos.addScaledVector(_f, f * sp); spec.pos.x += Math.cos(spec.yaw) * r * sp; spec.pos.z -= Math.sin(spec.yaw) * r * sp; spec.pos.y += ((keys.Space ? 1 : 0) - (keys.KeyC ? 1 : 0)) * sp;
@@ -1354,11 +1358,11 @@ function mapDraw(x, cx, cz, span, size, big) {
 function drawMini() { const c = $('mini'), p = M.spect ? camera.position : me.pos; mapDraw(c.getContext('2d'), p.x, p.z, me && (me.state === 'plane' || me.state === 'fall') || M.spect ? 1600 : 520, c.width, false); }
 function drawBig() { const c = $('bigc'); mapDraw(c.getContext('2d'), 0, 0, MAP, c.width, true); }
 function drawAdmin(ac) {
-  setText('adInfo', '경과 ' + fmtT(M.t) + ' · 생존 ' + ac + ' · 학생 ' + actors.size + '명'); const ul = $('adList'); ul.textContent = '';
+  setText('adInfo', '경과 ' + fmtT(M.t) + ' · 생존 ' + ac + ' · 참가자 ' + actors.size + '명' + (watchers() ? ' · 관전 ' + watchers() + '명' : '')); const ul = $('adList'); ul.textContent = '';
   const list = [...actors.values()].sort((a, b) => (b.alive - a.alive) || b.kills - a.kills);
   for (const a of list) { const b = document.createElement('button'); b.type = 'button'; b.className = (a.alive ? '' : 'dead ') + (a.id === spec.target ? 'sel' : ''); const n = document.createElement('span'); n.textContent = (M.ts > 1 && M.teams[a.id] != null ? '[' + M.teams[a.id] + '팀] ' : '') + a.name; const i = document.createElement('i'); i.textContent = (a.alive ? (a.state === 'down' ? '기절' : 'HP ' + Math.ceil(a.hp)) + ' · ' + a.kills + '킬' : '탈락 · ' + a.kills + '킬') + (S.ping[a.id] != null ? ' · 핑 ' + S.ping[a.id] + ' ms' : ''); b.append(n, i); b.onclick = () => { spec.target = a.id; drawAdmin(aliveCount()); pushPresence(true); }; const li = document.createElement('li'); li.append(b); ul.append(li); }
-  if (!list.length) { const li = document.createElement('li'); li.textContent = '참가한 학생이 없습니다'; ul.append(li); }
-  if (M.t > 75 && !M.over && M.total > 1) { const tl = new Set(); for (const a of M.targets) if (a.alive) tl.add(teamOf(a)); if (tl.size === 1) { M.over = true; center('우승: ' + (M.ts > 1 ? teamLabel([...tl][0]) : M.targets.find(a => a.alive).name), 20); } }
+  if (!list.length) { const li = document.createElement('li'); li.textContent = '참가자가 없습니다'; ul.append(li); }
+  if (M.t > 75 && !M.over && M.total > 1 && (M.host || M.nb === 0 || M.botsSynced)) { const tl = new Set(); for (const a of M.targets) if (a.alive) tl.add(teamOf(a)); if (tl.size === 1) { M.over = true; center('우승: ' + (M.ts > 1 ? teamLabel([...tl][0]) : M.targets.find(a => a.alive).name), 20); } }
 }
 
 // ---------- 인벤토리 ----------

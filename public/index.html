@@ -43,6 +43,7 @@ input,select{font:inherit;background:#0a1315;border:1px solid var(--line);border
 #stats{position:fixed;right:12px;top:210px;z-index:5;display:flex;gap:8px;font-weight:600;font-variant-numeric:tabular-nums}
 #stats span{padding:4px 10px}
 #feed{position:fixed;left:12px;top:12px;z-index:5;font-size:13px;text-shadow:0 1px 2px #000;pointer-events:none}
+body:has(#admin:not([hidden])) #feed{left:274px}
 #feed li{padding:2px 0}#feed b{color:var(--amber);font-weight:600}
 #vitals{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);width:min(380px,60vw);z-index:5;pointer-events:none}
 .bar{height:16px;background:rgba(0,0,0,.5);border:1px solid var(--line);border-radius:3px;overflow:hidden}
@@ -151,7 +152,7 @@ body.play,body.play #c{cursor:none}
     <form id="joinForm"><div id="lbJoin" class="rowx" style="flex:1"><input id="nick" maxlength="12" placeholder="닉네임" aria-label="닉네임" autocomplete="off"><button class="btn" id="btnJoin">대기실 입장</button></div></form>
     <div id="lbWait" class="rowx" hidden><b>대기실에 입장했습니다.</b></div>
     <div id="lbAdmin" class="rowx" hidden><label for="teamN">방식</label><select id="teamN"><option value="1">개인전</option><option value="2">2인 팀</option><option value="3">3인 팀</option><option value="4">4인 팀</option></select><label for="botN">봇 수</label><input id="botN" type="number" min="0" max="30" value="20"><button class="btn" id="btnStart" type="button">게임 시작</button></div>
-    <div class="rowx"><button class="btn ghost" id="btnSolo" type="button">혼자 연습　·　봇 39명</button><button class="btn ghost" id="btnAdmin" type="button">관리자 모드</button></div>
+    <div class="rowx"><button class="btn ghost" id="btnSolo" type="button">혼자 연습　·　봇 39명</button><button class="btn ghost" id="btnWatch" type="button" hidden>관전하기</button><button class="btn ghost" id="btnAdmin" type="button">관리자 모드</button></div>
     <p id="lbStatus"></p>
   </div>
   <aside class="lb-side panel"><h2>대기실 <span id="lbCount">0명</span></h2><ul id="lbList"></ul></aside>
@@ -188,10 +189,10 @@ body.play,body.play #c{cursor:none}
   <button class="btn" id="btnAgain" type="button">다시 하기</button> <button class="btn ghost" id="btnLobby" type="button">대기실로</button></div></div>
 
 <aside id="admin" class="panel" hidden>
-  <h2>관리자 관전</h2><p id="adInfo"></p>
+  <h2 id="adTitle">관리자 관전</h2><p id="adInfo"></p>
   <button class="btn ghost" id="btnFree" type="button">자유 시점</button>
   <ul id="adList"></ul>
-  <p class="tip">학생 이름을 누르면 그 학생의 화면을 봅니다. ← → 키로 다음 학생, V는 자유 시점, H는 방금 피격된 참가자에게 이동, K는 기록판, M은 전체 지도입니다. 자유 시점에서는 화면을 클릭한 뒤 WASD, Space, C로 날아다닙니다. 이 탭을 열어 두어야 봇이 움직입니다.</p>
+  <p class="tip">이름을 누르면 그 참가자의 화면을 봅니다. ← → 키로 다음 참가자, V는 자유 시점, H는 방금 피격된 참가자에게 이동, K는 기록판, M은 전체 지도입니다. 자유 시점에서는 화면을 클릭한 뒤 WASD, Space, C로 날아다닙니다.<span id="adTab"> 이 탭을 열어 두어야 봇이 움직입니다.</span></p>
   <button class="btn" id="btnReset" type="button">게임 초기화 (새 판 바로 시작)</button>
   <button class="btn ghost" id="btnEnd" type="button">게임 종료 (대기실로)</button>
 </aside>
