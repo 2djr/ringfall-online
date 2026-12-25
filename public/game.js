@@ -3,7 +3,7 @@
 const $ = id => document.getElementById(id), V3 = THREE.Vector3, now = () => performance.now() / 1000;
 const T_PLANE = 8, BASE_FOV = 72, VEL = { pistol: 380, smg: 400, ar: 800, sg: 360, dmr: 850, sr: 900 };
 const S = { ping: {}, pingN: {}, myPing: null, admin: false, room: null, myPeer: null, hostPeer: null, name: '', joined: false, peers: [], hostSeen: -99, hostState: null, netReady: false };
-let sun = null, sky = null, slowT = 0, grass = null, grassAt = null;
+let sun = null, sky = null, slowT = 0;
 // 화질: 크롬북과 내장 그래픽은 성능 우선으로 시작한다. pr은 해상도 배율로, 화면이 느리면 단계적으로 낮춘다(adapt).
 const LOW_GPU = /CrOS|Android/.test(navigator.userAgent) || (() => { try { const g = document.createElement('canvas').getContext('webgl'), e = g.getExtension('WEBGL_debug_renderer_info'), n = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER)); const x = g.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); return /Intel|Mali|Adreno|PowerVR|SwiftShader|llvmpipe|Basic Render|Radeon(\(TM\))? (Graphics|Vega|R\d)/i.test(n) && !/Arc/.test(n); } catch (e) { return true; } })();
 const PR = { lo: [.85, .7, .55], hi: [1.25, 1, .8] };
@@ -15,7 +15,7 @@ function applyQ() {
   if (!scene || !W) return;
   for (const [m, lo, hi] of W.sw) m.material = Q.hi ? hi : lo;
   scene.traverse(o => { if (o.userData.vc) o.material = vcMat(o.userData.vc); });
-  sun.castShadow = Q.hi; for (const m of W.leaf2) m.visible = Q.hi; for (const m of W.blob) m.visible = !Q.hi; if (grass) grass.visible = Q.hi && Q.lv < 2; renderer.shadowMap.autoUpdate = false; $('vig').hidden = !Q.hi;
+  sun.castShadow = Q.hi; for (const m of W.leaf2) m.visible = Q.hi; for (const m of W.blob) m.visible = !Q.hi; renderer.shadowMap.autoUpdate = false; $('vig').hidden = !Q.hi;
   const fk = M && M.wx ? M.wx.fk : 1; scene.fog.near = (Q.hi ? 110 : 90) * fk; scene.fog.far = (Q.hi ? 900 : [650, 550, 450][Q.lv]) * fk; camera.far = Q.hi ? 4500 : 4200; camera.updateProjectionMatrix();
   renderer.setPixelRatio(Q.hi ? Math.min(devicePixelRatio || 1, Q.pr) : Q.pr); resize();
 }
@@ -96,29 +96,6 @@ function addSky(wx) {
     vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
     fragmentShader: 'uniform sampler2D map; uniform float t, cov, op; uniform vec3 col, shade; varying vec3 vW;\nvoid main(){ vec2 p = vW.xz * .00016 + vec2(t * .0011, t * .0004); float d = texture2D(map, p).r * .62 + texture2D(map, p * 3.1 + vec2(.3, .7) - vec2(t * .001, 0.)).r * .38, d2 = texture2D(map, p + vec2(.012, .008)).r;\n float a = smoothstep(cov, cov + .3, d) * op * (1. - smoothstep(2600., 6600., distance(vW.xz, cameraPosition.xz)));\n gl_FragColor = vec4(mix(shade, col, clamp(.5 + (d - d2) * 5. + (1. - smoothstep(cov, cov + .5, d)) * .5, 0., 1.)), a);\n#include <tonemapping_fragment>\n#include <encodings_fragment>\n}' }));
   cl.rotation.x = Math.PI / 2; cl.position.y = 760; cl.frustumCulled = false; cl.renderOrder = -1; sky.add(cl); M.cloud = cl;
-}
-// 풀: 카메라 주변에만 깔고, 움직이면 다시 놓는다(고화질 전용).
-function initGrass() {
-  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
-  for (let i = 0; i < 70; i++) { const bx = 5 + Math.random() * 118, h = 40 + Math.random() * 84, lean = (Math.random() - .5) * 34, v = 125 + Math.random() * 75, g = x.createLinearGradient(0, 128, 0, 128 - h); g.addColorStop(0, `rgb(${v * .42 | 0},${v * .62 | 0},${v * .28 | 0})`); g.addColorStop(1, `rgb(${v * .78 | 0},${v | 0},${v * .46 | 0})`); x.fillStyle = g; x.beginPath(); x.moveTo(bx - 2, 128); x.lineTo(bx + 2, 128); x.quadraticCurveTo(bx + lean * .3, 128 - h * .6, bx + lean, 128 - h); x.quadraticCurveTo(bx + lean * .15, 128 - h * .6, bx - 2, 128); x.fill(); }
-  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
-  const g = new THREE.BufferGeometry(), P = [], U = [], N = [], I = [];
-  for (let k = 0; k < 2; k++) { const a = k * Math.PI / 2, cx = Math.cos(a) * .55, cz = Math.sin(a) * .55, b = k * 4; P.push(-cx, 0, -cz, cx, 0, cz, cx, .5, cz, -cx, .5, -cz); U.push(0, 0, 1, 0, 1, 1, 0, 1); N.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0); I.push(b, b + 1, b + 2, b, b + 2, b + 3); }
-  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setIndex(I);
-  grass = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ map: t, alphaTest: .45, side: THREE.DoubleSide, color: M.wx.gc || 0xffffff }), 5200); grass.frustumCulled = false; grass.count = 0; grassAt = null; scene.add(grass);
-}
-const GD = new THREE.Object3D();
-function updateGrass() {
-  if (!Q.hi) return; const cp = camera.position;
-  if (grassAt && Math.hypot(cp.x - grassAt.x, cp.z - grassAt.z) < 4) return; grassAt = { x: cp.x, z: cp.z };
-  let n = 0; const CS2 = .9, R = 30, c0 = Math.floor(cp.x / CS2), c1 = Math.floor(cp.z / CS2), near = W.sites.filter(s => Math.hypot(s.x - cp.x, s.z - cp.z) < s.R + 60);
-  if (cp.y - hAt(W, cp.x, cp.z) < 60) for (let i = -34; i <= 34 && n < 5200; i++) for (let j = -34; j <= 34 && n < 5200; j++) {
-    const ci = c0 + i, cj = c1 + j, r1_ = hash2(ci, cj, 91), r2_ = hash2(ci, cj, 17); if (r1_ < .12) continue;
-    const x = (ci + r1_) * CS2, z = (cj + r2_) * CS2, d = Math.hypot(x - cp.x, z - cp.z); if (d > R) continue;
-    const h = hAt(W, x, z); if (h < 1.6 || h > 110 || W.noGrass(x, z) || near.some(s => Math.hypot(s.x - x, s.z - z) < s.R + 4)) continue;
-    const sc = (.7 + r2_ * .7) * clamp((R - d) / 9, 0, 1); GD.position.set(x, h - .03, z); GD.rotation.y = r1_ * 6.283; GD.scale.set(sc, sc, sc); GD.updateMatrix(); grass.setMatrixAt(n++, GD.matrix);
-  }
-  grass.count = n; grass.instanceMatrix.needsUpdate = true;
 }
 // ---------- 합친 모델 ----------
 // 상자·원통·공을 색과 함께 하나의 지오메트리로 합친다. 부품이 많아도 드로 콜은 하나라서 크롬북에서도 버틴다.
@@ -510,7 +487,7 @@ function startMatch(o) {
   scene = new THREE.Scene(); scene.background = new THREE.Color(wx.lo); scene.fog = new THREE.Fog(wx.fog, 320, 2000);
   scene.add(new THREE.HemisphereLight(wx.hs || 0xd6e8ff, 0x8a8068, wx.hem)); sun = new THREE.DirectionalLight(wx.sc, wx.sun); scene.add(sun, sun.target);
   sun.castShadow = true; slowT = 0; const sc = sun.shadow.camera; sc.left = sc.bottom = -110; sc.right = sc.top = 110; sc.near = 1; sc.far = 700; sc.updateProjectionMatrix(); sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0004; sun.shadow.normalBias = .4;
-  addSky(wx); initGrass();
+  addSky(wx);
   if (!wx.rain) { const n = 200, a = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) a[i] = (Math.random() - .5) * (i % 3 === 1 ? 16 : 56); const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.BufferAttribute(a, 3)); M.motes = new THREE.Points(bg, new THREE.PointsMaterial({ color: wx.dc ? 0xfff0a0 : 0xffffff, size: wx.dc ? .11 : .07, transparent: true, opacity: wx.dc ? .8 : .5, depthWrite: false })); M.motes.frustumCulled = false; scene.add(M.motes); } // 공기 중에 떠다니는 먼지·꽃가루(밤에는 반딧불처럼 보인다)
   if (wx.rain) { const n = Q.hi ? 700 : 350, a = new Float32Array(n * 6); for (let i = 0; i < n; i++) { const x = (Math.random() - .5) * 44, y = Math.random() * 60, z = (Math.random() - .5) * 44; a.set([x, y, z, x + .05, y - .7, z], i * 6); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); M.rain = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xcfd8e0, transparent: true, opacity: .45, fog: false })); M.rain.frustumCulled = false; scene.add(M.rain); }
   W = buildWorld(o.seed, scene); scene.add(camera); { const u = W.waterU, nt = wx.dc ? .22 : wx.nosun ? .7 : wx.gc ? .85 : 1; u.cSky.value.set(wx.lo); u.sunDir.value.copy(SUN_DIR); u.sunK.value = wx.nosun ? 0 : wx.dc ? .5 : 1; u.lit.value = nt; } applyQ();
@@ -1313,7 +1290,7 @@ function frame() {
   // 그림자는 카메라 주변만 그린다. 느린 기기에서는 자동으로 끈다.
   sky.position.copy(camera.position); M.cloud.position.y = 760 - camera.position.y; M.cloudU.t.value = M.t; if (M.rain) M.rain.position.set(camera.position.x, camera.position.y - 15 - (M.t * 26) % 30, camera.position.z); sun.target.position.copy(camera.position); sun.position.copy(camera.position).addScaledVector(SUN_DIR, 300);
   adapt(raw); if (Q.hi && frame.n % 2 === 0) renderer.shadowMap.needsUpdate = true; // 그림자는 두 프레임에 한 번
-  updateGrass(); W.waterU.t.value = M.t;
+  W.waterU.t.value = M.t;
   pushPresence(); renderer.render(scene, camera);
 }
 
