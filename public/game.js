@@ -481,7 +481,7 @@ function clearMatch() {
 function startMatch(o) {
   if (fpGun) fpGun.userData.gw = -1;
   clearMatch();
-  M = { ts: o.ts || 1, tm: o.tm || [], teams: {}, team: null, smokes: [], areas: [], flashT: 0, mySmokes: [], id: o.id, seed: o.seed, nb: o.nb, df: o.df || 1, solo: !!o.solo, t0: now() - o.t, t: o.t, over: false, host: !!o.solo || S.admin, spect: !o.solo && (!!S.watch || S.admin && !S.hostPlay), hitSeq: 0, myHits: [], hostHits: [], lastSeq: {}, picked: [], gone: new Set(), kills: 0, total: 0, lseq: 0, botsSynced: false, drops: [], zone: null, mark: null, myDoors: [], drBy: {}, beams: {}, fallers: [], bodies: [], scorch: [], shake: 0, fl: [0, 0], shots: [], st: { dmg: 0, hit: 0, hs: 0, shot: 0 } };
+  M = { ts: o.ts || 1, tm: o.tm || [], teams: {}, team: null, smokes: [], areas: [], flashT: 0, mySmokes: [], id: o.id, seed: o.seed, nb: o.nb, df: o.df || 1, solo: !!o.solo, t0: now() - o.t, t: o.t, over: false, host: !!o.solo || S.admin, spect: !o.solo && (!!S.watch || S.admin && !S.hostPlay), hitSeq: 0, myHits: [], hostHits: [], lastSeq: {}, picked: [], gone: new Set(), kills: 0, total: 0, lseq: 0, botsSynced: false, drops: [], zone: null, mark: null, myDoors: [], left: new Map(), final: null, drBy: {}, beams: {}, fallers: [], bodies: [], scorch: [], shake: 0, fl: [0, 0], shots: [], st: { dmg: 0, hit: 0, hs: 0, shot: 0 } };
   for (const e of M.tm) if (Array.isArray(e)) M.teams[e[0]] = e[1];
   const wx = M.wx = pickWx(o.seed); SUN_DIR.set(wx.dir[0], wx.dir[1], wx.dir[2]).normalize();
   scene = new THREE.Scene(); scene.background = new THREE.Color(wx.lo); scene.fog = new THREE.Fog(wx.fog, 320, 2000);
@@ -643,7 +643,7 @@ function syncPeer(peer) {
   if (pr.r !== 'p' || pr.m !== M.id || !Array.isArray(pr.p)) { if (a) dropPeer(id); return; }
   if (!a) {
     a = { id, name: String(pr.n || '학생').slice(0, 12), kind: 'remote', pos: new V3(pr.p[0], pr.p[1], pr.p[2]), tpos: new V3(), yaw: 0, pitch: 0, hp: 100, alive: true, state: 'plane', crouch: false, wIdx: -1, fseq: pr.f || 0, kills: 0, gear: [0, 0, 0], spd: 0, fov: BASE_FOV, model: makeHuman(PCOL[idHash(id) % 6], idHash(id), pr.ch) };
-    if (M.spect || (M.ts > 1 && teamOf(a) === M.team)) a.model.add(a.tag = nameTag(a.name)); scene.add(a.model); actors.set(id, a);
+    if (M.spect || (M.ts > 1 && teamOf(a) === M.team)) a.model.add(a.tag = nameTag(a.name)); scene.add(a.model); actors.set(id, a); M.left.delete(id);
   }
   a.tpos.set(+pr.p[0] || 0, +pr.p[1] || 0, +pr.p[2] || 0); if (Array.isArray(pr.a)) { a.tyaw = +pr.a[0] || 0; a.pitch = +pr.a[1] || 0; }
   const st = STN[pr.s] || 'ground'; a.crouch = pr.c === 1; a.prone = pr.c === 2 || st === 'down'; a.rv = Array.isArray(pr.rv) ? pr.rv : null; a.wIdx = ITEMS[pr.w] ? pr.w : -1; { const nh = +pr.hp || 0; if (nh <= a.hp - 5 && st !== 'dead') noteHit(a); a.hp = nh; } a.kills = +pr.k || 0; a.mk = Array.isArray(pr.mk) ? [+pr.mk[0] || 0, +pr.mk[1] || 0] : null; a.fov = clamp(+pr.z || BASE_FOV, 8, 90); if (Array.isArray(pr.g)) a.gear = pr.g;
@@ -681,7 +681,7 @@ function syncHostBots(arr) {
     if (e[6] !== b.fseq) { b.fseq = e[6]; if (b.wIdx >= 0) { const o = eyeOf(b); tracer(o, o.clone().add(new V3(-Math.sin(b.yaw) * 60, 0, -Math.cos(b.yaw) * 60))); shotSound(b.pos, ITEMS[b.wIdx]); flash(b); } }
   });
 }
-function dropPeer(id) { const a = actors.get(id); if (a) { scene.remove(a.model); actors.delete(id); } for (const v of vehicles) if (v.driver === id) v.driver = null; if (spec.target === id) spec.target = null; }
+function dropPeer(id) { const a = actors.get(id); if (a) { scene.remove(a.model); actors.delete(id); a.leftT = M.t; if (a.deadT == null) a.deadT = M.t; M.left.set(id, a); /* 나간 사람도 순위에 남긴다 */ } for (const v of vehicles) if (v.driver === id) v.driver = null; if (spec.target === id) spec.target = null; }
 function alertBots(src, range) { for (const b of bots) if (b.alive && b.state === 'ground' && !b.target && b.pos.distanceTo(src.pos) < range) { b.target = src; b.reactAt = M.t + .9; b.keepT = M.t + 3; } }
 function setKicked(v) { S.kicked = v; try { if (v) sessionStorage.setItem('rf_kick', '1'); else sessionStorage.removeItem('rf_kick'); } catch (e) { } }
 async function initNet() {
@@ -706,7 +706,7 @@ async function initNet() {
     if (d.ph === 'run' && typeof d.seed === 'number' && typeof d.t === 'number') {
       if (M && !M.solo && M.id === d.id) { const drift = (now() - d.t) - M.t0; if (Math.abs(drift) > 1.5) M.t0 += drift; }
       else if ((S.watch || S.joined && d.t < 45) && !(RM && RM.busy)) startMatch({ id: d.id, seed: d.seed, t: d.t, nb: clamp(d.nb | 0, 0, 30), ts: clamp(d.ts | 0, 1, 4), tm: Array.isArray(d.tm) ? d.tm.slice(0, 80) : [] });
-    } else if (d.ph === 'lobby' && M && !M.solo) backToLobby();
+    } else if (d.ph === 'lobby' && M && !M.solo) { const b = M.t > 75 ? standings() : null; backToLobby(); if (b) showFinal(b); }
     S.lobbyDirty = true;
   }, () => { });
   // 강퇴: 관리자만 보낼 수 있다. 내보내진 사람은 관리자가 판을 끝내거나 초기화할 때까지 다시 못 들어온다.
@@ -756,14 +756,14 @@ function initLobby() {
   $('btnStart').onclick = () => { audio(); if (S.hostPlay && !S.joined) { S.note = '먼저 닉네임을 정하고 입장하세요.'; S.noteT = now() + 4; renderLobby(); return; } const nb = clamp(+$('botN').value | 0, 0, 30), ts = clamp(+$('teamN').value | 0, 1, 4); boot(() => { startMatch({ id: (Date.now() % 1e9) | 0, seed: (Math.random() * 1e9) | 0, t: 0, nb, ts, tm: makeTeams(ts) }); S.room.emit('state', stateMsg()).catch(() => { }); }); };
   $('teamN').onchange = renderLobby;
   $('btnWatch').onclick = () => { audio(); if (!S.watch && watchers() >= MAX_WATCH) { S.note = '관전 자리(' + MAX_WATCH + '명)가 가득 찼습니다.'; S.noteT = now() + 5; renderLobby(); return; } S.watch = !S.watch; S.joined = false; S.note = null; renderLobby(); pushPresence(true); };
-  $('btnEnd').onclick = () => { if (S.watch) { S.watch = false; backToLobby(); return; } if (S.room) { S.room.emit('state', { ph: 'lobby' }).catch(() => { }); S.room.emit('kick', { clear: 1 }).catch(() => { }); } backToLobby(); };
+  $('btnEnd').onclick = () => { if (S.watch) { S.watch = false; backToLobby(); return; } if (S.room) { S.room.emit('state', { ph: 'lobby' }).catch(() => { }); S.room.emit('kick', { clear: 1 }).catch(() => { }); } const b = M && M.t > 75 && !M.final ? ranking() : null; backToLobby(); if (b) showFinal(b); };
   // 초기화: 새 맵으로 새 판을 바로 시작한다. 학생은 판 번호가 바뀐 것을 보고 따라온다.
   $('btnReset').onclick = () => { if (!M || !M.spect) return; const nb = M.nb, ts = M.ts; center('게임을 초기화하는 중…', 2); setTimeout(() => { startMatch({ id: (Date.now() % 1e9) | 0, seed: (Math.random() * 1e9) | 0, t: 0, nb, ts, tm: makeTeams(ts) }); if (S.room) { S.room.emit('state', stateMsg()).catch(() => { }); S.room.emit('kick', { clear: 1 }).catch(() => { }); } }, 40); };
   // 관리자 모드는 소유자와 편집자만 켤 수 있다. 시작 신호 전송도 플랫폼이 같은 기준으로 막는다.
   $('btnAdmin').onclick = async () => { if (!S.canAdmin && window.RF_ADMIN_LOGIN) S.canAdmin = await RF_ADMIN_LOGIN(); if (!S.canAdmin) { S.note = window.RF_ADMIN_LOGIN ? '비밀번호가 맞지 않습니다.' : '관리자 모드는 이 페이지의 소유자와 편집자만 쓸 수 있습니다.'; S.noteT = now() + 5; } else { S.admin = !S.admin; S.joined = S.watch = false; S.note = null; } renderLobby(); pushPresence(true); };
   $('btnFree').onclick = () => { spec.target = null; show('spechud', false); };
   $('btnAgain').onclick = () => { if (M && M.solo) $('btnSolo').click(); else backToLobby(); };
-  $('btnLobby').onclick = () => { if (M && !M.solo && S.hostPlay) { $('btnEnd').onclick(); return; } if (M && !M.solo && !M.over && me && me.alive) return; if (M && !M.solo) { show('result', false); return; } backToLobby(); };
+  $('btnLobby').onclick = () => { if (!M) { show('result', false); return; } if (M && !M.solo && S.hostPlay) { $('btnEnd').onclick(); return; } if (M && !M.solo && !M.over && me && me.alive) return; if (M && !M.solo) { show('result', false); return; } backToLobby(); };
 }
 // 대기실의 캐릭터 고르기. 고른 번호는 브라우저에 남고 presence로 다른 참가자에게 전해진다.
 async function initChars() {
@@ -818,22 +818,47 @@ function dieMe(byId, byName, wname) {
   me.hp = 0; me.alive = false; me.state = 'dead'; me.model.visible = false; leaveVeh();
   const loot = []; for (const w of me.weapons) if (w) loot.push([w.d, 1]); if (me.melee != null) loot.push([me.melee, 1]); if (me.vest) loot.push([me.vest.def, Math.ceil(me.vest.dur)]); if (me.helm) loot.push([me.helm.def, Math.ceil(me.helm.dur)]); if (me.pack) loot.push([IDX['pack' + me.pack], 1]);
   for (const k in me.bag) if (loot.length < 16) loot.push([+k, me.bag[k]]);
-  me.deadT = M.t; me.death = { by: byId, bn: byName, w: wname, loot, t: r1(M.t) }; M.watch = byId; feed(byName, me.name, wname);
+  me.deadT = r1(M.t); me.death = { by: byId, bn: byName, w: wname, loot, t: r1(M.t) }; M.watch = byId; feed(byName, me.name, wname);
   const kb = actorById(byId); if (kb && kb.kind === 'bot' && M.host) kb.kills++;
   endScreen(false, aliveCount() + 1, byName ? byName + '의 ' + wname + '에 탈락' : wname + '에 탈락'); pushPresence(true);
 }
 // 기록판: 이번 판 참가자 전원의 순위, 킬, 생존 시간. 결과 창 안에 그린다.
 function bestText() { try { const b = JSON.parse(localStorage.getItem('rf_best') || '{}'); return b.g ? '내 기록 · ' + b.g + '판 · 우승 ' + (b.w | 0) + '회 · 최고 순위 #' + b.r + ' · 최다 ' + (b.k | 0) + '킬' : ''; } catch (e) { return ''; } }
-function drawBoard() {
+// 순위: 늦게까지 남은 팀(개인전은 사람)이 위. 나간 사람은 나간 때에 탈락한 것으로 친다. live = 아직 살아 있는 팀 수(접속이 끊긴 사람은 8초 동안 기다려 준다)
+function ranking() {
+  const l = [], end = {}, add = (a, alive, wait) => { const t = teamOf(a), at = alive ? Infinity : a.deadT == null ? M.t : a.deadT; l.push({ a, id: a.id, name: a.name, me: a === me, team: t, alive, at, kills: 0 }); end[t] = Math.max(end[t] || 0, wait ? Infinity : at); };
+  if (me) add(me, me.alive); for (const a of actors.values()) add(a, a.alive); for (const b of bots) if (b) add(b, b.alive); for (const a of M.left.values()) add(a, false, a.alive && M.t < a.leftT + 8);
+  l.sort((a, b) => a.team === b.team ? b.alive - a.alive || b.at - a.at || (a.id < b.id ? -1 : 1) : end[a.team] === end[b.team] ? (a.team < b.team ? -1 : 1) : end[b.team] - end[a.team]);
+  const seen = new Set(); for (const r of l) { seen.add(r.team); r.rank = seen.size; }
+  const live = Object.values(end).filter(t => t === Infinity).length; for (const r of l) if (live > 1 && end[r.team] === Infinity) r.rank = 0; // 아직 순위가 안 정해짐
+  return syncKills({ l, live, teams: seen.size, ts: M.ts, t: M.t });
+}
+function syncKills(b) { if (M) for (const r of b.l) r.kills = (r.me ? M.kills : r.a.kills) | 0; return b; } // 마지막 처치 수는 탈락 소식보다 조금 늦게 온다
+const standings = () => M.final ? syncKills(M.final) : ranking();
+function drawBoard(b) {
   let el = $('resBoard'); if (!el) { el = document.createElement('div'); el.id = 'resBoard'; el.style.cssText = 'max-height:36vh;overflow:auto;margin:10px 0;text-align:left;font-variant-numeric:tabular-nums;min-width:min(420px,80vw)'; $('resNote').after(el); }
-  const l = []; if (me) l.push(me); for (const a of actors.values()) l.push(a); for (const b of bots) if (b) l.push(b);
-  l.sort((a, b) => (b.alive - a.alive) || ((b.deadT || 0) - (a.deadT || 0)));
+  b = b || standings();
   const t = document.createElement('table'), cell = (tr, s, al) => { const c = document.createElement('td'); c.textContent = s; c.style.cssText = 'padding:3px 8px;border-top:1px solid rgba(255,255,255,.14);text-align:' + (al || 'left'); tr.append(c); return c; }; t.style.cssText = 'width:100%;border-collapse:collapse;font-size:13px';
   const h = t.insertRow(); for (const s of ['순위', '이름', '킬', '생존']) cell(h, s, s === '이름' ? 'left' : 'right').style.color = '#9fb0ad';
-  l.forEach((a, i) => { const r = t.insertRow(); if (a === me) r.style.color = '#ffb629'; cell(r, '#' + (i + 1), 'right'); cell(r, a.name + (a === me ? ' (나)' : '') + (M.ts > 1 ? ' · ' + teamLabel(teamOf(a)) : '')); cell(r, a === me ? M.kills : a.kills != null ? a.kills : '–', 'right'); cell(r, a.alive ? '생존 중' : fmtT(Math.max(0, (a.deadT || M.t) - T_PLANE)), 'right'); });
+  for (const a of b.l) { const r = t.insertRow(); if (a.me) r.style.color = '#ffb629'; cell(r, a.rank ? '#' + a.rank : '–', 'right'); cell(r, a.name + (a.me ? ' (나)' : '') + (b.ts > 1 ? ' · ' + teamLabel(a.team) : '')); cell(r, a.kills, 'right'); cell(r, a.alive ? (b.live > 1 ? '생존 중' : '우승') : fmtT(Math.max(0, a.at - T_PLANE)), 'right'); }
   const p = document.createElement('p'); p.textContent = bestText(); p.style.cssText = 'margin:8px 0 0;font-size:12px;color:#9fb0ad;text-align:center'; el.replaceChildren(t, p);
 }
+// 한 팀만 남으면 판이 끝난다. 그때의 순위를 굳혀 참가자, 탈락한 사람, 관전자, 관리자 모두에게 보여 준다
+function checkEnd() {
+  if (M.final || M.t <= 75 || !(M.host || M.nb === 0 || M.botsSynced)) return;
+  const b = ranking(); if (b.live > 1 || b.teams < 2) return;
+  M.final = b;
+  if (me && me.alive) { if (me.state === 'down') { me.state = 'ground'; me.hp = 10; } endScreen(true, 1, ''); beep(660, .3, .1); setTimeout(() => beep(990, .5, .1), 250); } else showFinal(b);
+}
+function showFinal(b) {
+  if (M) { M.over = true; invOpen = mapOpen = false; show('inv', false); show('bigmap', false); } if (document.pointerLockElement) document.exitPointerLock();
+  const w = b.l[0], my = b.l.find(r => r.me), won = b.live < 2 && w && my && my.rank === 1;
+  setText('resTitle', won && b.ts > 1 ? '팀 우승!' : '경기 종료'); setText('resRank', b.live > 1 ? '생존 ' + b.l.filter(r => r.alive).length + '명' : w ? '우승: ' + (b.ts > 1 ? teamLabel(w.team) : w.name) : '');
+  setText('resInfo', my ? (my.rank ? '내 순위 #' + my.rank + ' / ' + b.teams + (b.ts > 1 ? '팀' : '') + ' · ' : '') + my.kills + '킬' : ''); setText('resNote', !M ? '' : M.solo || S.hostPlay ? 'K로 이 창을 닫습니다.' : 'K로 이 창을 닫거나 다시 엽니다.');
+  show('btnAgain', !!(M && M.solo)); $('btnLobby').textContent = !M || M.spect ? '닫기' : window.PRACTICE ? '처음 화면으로' : M.solo ? '대기실로' : S.hostPlay ? '판 끝내고 대기실로' : '닫고 지켜보기'; show('result', true); drawBoard(b); $('resBoard').scrollTop = 0;
+}
 function endScreen(win, rank, why) {
+  if (!win && M.final) return; // 이긴 뒤에 폭풍으로 쓰러져도 순위는 그대로다
   if (!M.recDone) { M.recDone = true; try { const b = JSON.parse(localStorage.getItem('rf_best') || '{}'); b.g = (b.g | 0) + 1; if (win) b.w = (b.w | 0) + 1; b.k = Math.max(b.k | 0, M.kills); b.r = Math.min(b.r || 999, rank); localStorage.setItem('rf_best', JSON.stringify(b)); } catch (e) { } }
   M.over = true; if (document.pointerLockElement) document.exitPointerLock(); invOpen = mapOpen = false; show('inv', false); show('bigmap', false);
   setText('resTitle', win ? (M.ts > 1 ? '팀 우승!' : '최후의 생존자!') : '탈락'); setText('resRank', '#' + rank + ' / ' + M.total); setText('resInfo', M.kills + '킬 · 생존 ' + fmtT(Math.max(0, M.t - T_PLANE)) + ' · 피해량 ' + Math.round(M.st.dmg) + ' · 명중률 ' + (M.st.shot ? Math.round(Math.min(1, M.st.hit / M.st.shot) * 100) : 0) + '% · 헤드샷 ' + M.st.hs + (why ? ' · ' + why : ''));
@@ -1285,7 +1310,7 @@ function frame() {
   if (frame.n % 12 === 5) { beam('me', M.mark, 0xffd23a); if (M.ts > 1 && !M.spect) for (const a of actors.values()) if (teamOf(a) === M.team) beam(a.id, a.mk, 0x6fd6ff); for (const a of actors.values()) if (!a.alive && a.deadT == null) a.deadT = M.t; for (const b of bots) if (b && !b.alive && b.deadT == null) b.deadT = M.t; if (frame.n % 60 === 5 && !$('result').hidden) drawBoard(); }
   if ((frame.n = (frame.n || 0) + 1) % 12 === 0) { const c = camera.position, far2 = Q.hi ? 10000 : 3025; for (const it of items.values()) { const d2 = it.pos.distanceToSquared(c); it.mesh.visible = d2 < far2; if (core(ITEMS[it.def]) && it.near !== d2 < 80) { it.near = d2 < 80; it.mesh.geometry = coreItem(ITEMS[it.def], it.near); } if (d2 < 64) { if (!it.label) it.mesh.add(it.label = itemLabel(it.def)); it.label.visible = true; } else if (it.label) it.label.visible = false; } }
   const ac = aliveCount(); if (ac > M.total) M.total = ac;
-  if (me && !M.won && M.t > 75 && M.total > 1 && (M.host || M.nb === 0 || M.botsSynced)) { const tl = new Set(); for (const a of M.targets) if (a.alive) tl.add(teamOf(a)); if (tl.size === 1 && tl.has(M.team)) { M.won = true; if (me.alive) { if (me.state === 'down') { me.state = 'ground'; me.hp = 10; } endScreen(true, 1, ''); beep(660, .3, .1); setTimeout(() => beep(990, .5, .1), 250); } else center('우리 팀이 우승했습니다!', 10); } }
+  if (frame.n % 12 === 0) checkEnd();
   drawHud(dt, ac); if (frame.n % 5 === 0) drawMini(); if (mapOpen && frame.n % 6 === 0) drawBig(); if (M.spect && frame.n % 20 === 0) drawAdmin(ac);
   // 그림자는 카메라 주변만 그린다. 느린 기기에서는 자동으로 끈다.
   sky.position.copy(camera.position); M.cloud.position.y = 760 - camera.position.y; M.cloudU.t.value = M.t; if (M.rain) M.rain.position.set(camera.position.x, camera.position.y - 15 - (M.t * 26) % 30, camera.position.z); sun.target.position.copy(camera.position); sun.position.copy(camera.position).addScaledVector(SUN_DIR, 300);
@@ -1339,7 +1364,6 @@ function drawAdmin(ac) {
   const list = [...actors.values()].sort((a, b) => (b.alive - a.alive) || b.kills - a.kills);
   for (const a of list) { const b = document.createElement('button'); b.type = 'button'; b.className = (a.alive ? '' : 'dead ') + (a.id === spec.target ? 'sel' : ''); const n = document.createElement('span'); n.textContent = (M.ts > 1 && M.teams[a.id] != null ? '[' + M.teams[a.id] + '팀] ' : '') + a.name; const i = document.createElement('i'); i.textContent = (a.alive ? (a.state === 'down' ? '기절' : 'HP ' + Math.ceil(a.hp)) + ' · ' + a.kills + '킬' : '탈락 · ' + a.kills + '킬') + (S.ping[a.id] != null ? ' · 핑 ' + S.ping[a.id] + ' ms' : ''); b.append(n, i); b.onclick = () => { spec.target = a.id; drawAdmin(aliveCount()); pushPresence(true); }; const li = document.createElement('li'); li.append(b); ul.append(li); }
   if (!list.length) { const li = document.createElement('li'); li.textContent = '참가자가 없습니다'; ul.append(li); }
-  if (M.t > 75 && !M.over && M.total > 1 && (M.host || M.nb === 0 || M.botsSynced)) { const tl = new Set(); for (const a of M.targets) if (a.alive) tl.add(teamOf(a)); if (tl.size === 1) { M.over = true; center('우승: ' + (M.ts > 1 ? teamLabel([...tl][0]) : M.targets.find(a => a.alive).name), 20); } }
 }
 
 // ---------- 인벤토리 ----------
@@ -1392,7 +1416,7 @@ function initInput() {
     if (e.code === 'KeyO' && !e.repeat) { setQ(!Q.hi, true); return; }
     if (e.code === 'KeyP' && !e.repeat) { if (document.fullscreenElement) document.exitFullscreen(); else { const q = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); if (q && q.catch) q.catch(() => toast('전체 화면을 켤 수 없습니다')); lock(); } return; }
     if (e.code === 'KeyK' && !e.repeat && (M.spect || !me || !me.alive || M.over)) { // 기록판
-      if ($('result').hidden) { if (M.spect) { setText('resTitle', '기록판'); setText('resRank', '생존 ' + aliveCount() + '명'); setText('resInfo', ''); setText('resNote', 'K로 닫습니다.'); show('btnAgain', false); $('btnLobby').textContent = '닫기'; } if (document.pointerLockElement) document.exitPointerLock(); show('result', true); drawBoard(); } else show('result', false); return; }
+      if ($('result').hidden) { if (M.final && !(me && me.alive)) { showFinal(M.final); return; } if (M.spect) { setText('resTitle', '기록판'); setText('resRank', '생존 ' + aliveCount() + '명'); setText('resInfo', ''); setText('resNote', 'K로 닫습니다.'); show('btnAgain', false); $('btnLobby').textContent = '닫기'; } if (document.pointerLockElement) document.exitPointerLock(); show('result', true); drawBoard(); } else show('result', false); return; }
     if (!locked && !invOpen && !mapOpen && !e.repeat && /^Key[WASD]$/.test(e.code)) lock();
     if (e.repeat) return;
     if (M.spect) { const ids = [...actors.values()].filter(a => a.alive).map(a => a.id); if ((e.code === 'BracketRight' || e.code === 'ArrowRight') && ids.length) spec.target = ids[(ids.indexOf(spec.target) + 1) % ids.length]; else if ((e.code === 'BracketLeft' || e.code === 'ArrowLeft') && ids.length) spec.target = ids[(ids.indexOf(spec.target) + ids.length - 1 + (spec.target ? 0 : 1)) % ids.length]; else if (e.code === 'KeyV') spec.target = null; else if (e.code === 'KeyH') { const a = actorById(M.lastHit); if (a && a.alive) spec.target = a.id; else toast('방금 피격된 참가자가 없습니다'); } return; }

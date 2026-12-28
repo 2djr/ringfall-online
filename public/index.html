@@ -77,7 +77,7 @@ body:has(#admin:not([hidden])) #feed{left:274px}
 #inv .tip{grid-column:1/-1;color:var(--dim);font-size:12px;margin:0}
 #bigmap{position:fixed;inset:0;z-index:11;display:grid;place-items:center;background:rgba(0,0,0,.6)}
 #bigc{width:min(88vh,92vw);height:min(88vh,92vw);border:2px solid var(--line);border-radius:4px}
-#result{position:fixed;inset:0;z-index:15;display:grid;place-items:center;background:rgba(5,10,12,.72)}
+#result{position:fixed;inset:0;z-index:21;display:grid;place-items:center;background:rgba(5,10,12,.72)}
 #result div{text-align:center;padding:32px 48px;max-width:92vw}
 #resTitle{font-family:var(--display);font-weight:400;font-size:clamp(40px,7vw,72px);margin:0;color:var(--amber)}
 #resRank{font-family:var(--display);font-size:32px;margin:6px 0}#resInfo,#resNote{color:var(--dim);margin:6px 0 14px}
@@ -126,7 +126,7 @@ body.play,body.play #c{cursor:none}
 .lb-help{justify-self:start;max-width:940px}
 .lb-help summary{cursor:pointer;color:var(--ink);font-weight:bold}
 .lb-help[open] summary{margin-bottom:10px;color:var(--amber)}
-#result .panel{border-top:3px solid var(--amber);background:#0a1b2df5}
+#result .panel{border-top:3px solid var(--amber);background:#0a1b2df5;max-height:96vh;overflow:auto}@media(max-height:560px){#result div{padding:4px 24px}#result h2{font-size:32px}#result p{margin:4px 0}}
 @media(max-width:849px),(max-aspect-ratio:6/5){
  #lobby{grid-template-columns:1fr;padding:max(175px,49vw) 5vw 24px;background:linear-gradient(transparent 33vw,#d8f4ff 51vw,#ace5ff),#ace5ff url(solea.webp) 90% top/144% auto no-repeat}
  .lb-side,.lb-main{width:100%;max-width:490px;justify-self:center}
