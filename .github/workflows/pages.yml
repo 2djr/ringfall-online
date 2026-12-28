@@ -1,8 +1,9 @@
 # main에 합치면 게임 화면과 서버 파일을 GitHub Pages에 올린다. 게임 서버(Neon)는 켜질 때 여기서 neon-server.js를 내려받는다(neon-loader.mjs)
 name: pages
 on:
-  push: { branches: [main] }
+  # 대회가 끝나 닫아 두었다. main에 합쳐도 올라가지 않고, 손으로 돌릴 때만 올라간다
   workflow_dispatch:
+    inputs: { close: { description: '주소 닫기 (404가 나오게)', type: boolean, default: false } }
 permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: pages, cancel-in-progress: true }
 jobs:
@@ -14,6 +15,8 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - run: npm ci && npm test
+      - if: inputs.close
+        run: rm -rf _site && mkdir _site && echo closed > _site/closed.txt
       - uses: actions/upload-pages-artifact@v4
         with: { path: _site }
       - uses: actions/deploy-pages@v4

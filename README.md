@@ -2,6 +2,10 @@
 
 브라우저에서 하는 3D 생존전 게임과, 접속자끼리 상태를 중계하는 Node 서버입니다.
 
+## 지금은 닫혀 있음 (2026-12-28)
+
+다시 열려면 Actions의 `pages`를 `주소 닫기`를 끈 채 돌리고, `neon-loader.mjs`를 `index.mjs`로 압축해 Neon 함수 `ringfall`에 다시 올리고, `OPEN`을 새 날짜로 바꿉니다.
+
 ## 게임이 있는 곳
 
 - 화면과 그림: GitHub Pages (https://2djr.github.io/ringfall-online/). main에 합치면 `.github/workflows/pages.yml`이 `build-site.js`로 만들고 `test.js`로 시험한 뒤 올립니다.
